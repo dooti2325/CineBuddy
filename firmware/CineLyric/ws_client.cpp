@@ -93,11 +93,7 @@ void wsSetup(const char* host, int port) {
 
     if (port == 443) {
         Serial.printf("[WS] Connecting WSS %s:%d%s\n", host, port, path.c_str());
-#ifdef ESP8266
-        webSocket.beginSSL(host, port, path.c_str(), "", "");
-#else
         webSocket.beginSSL(host, port, path.c_str());
-#endif
     } else {
         Serial.printf("[WS] Connecting WS %s:%d%s\n", host, port, path.c_str());
         webSocket.begin(host, port, path.c_str());
