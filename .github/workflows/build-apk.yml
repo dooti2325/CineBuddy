@@ -1,12 +1,17 @@
-name: Build CineLyric Android APK
+name: Build & Pre-release CineLyric APK
 
 on:
   push:
     branches: [ main, master ]
+    tags:
+      - 'v*'
     paths:
       - 'mobile/**'
       - '.github/workflows/build-apk.yml'
   workflow_dispatch:
+
+permissions:
+  contents: write
 
 jobs:
   build:
@@ -31,8 +36,21 @@ jobs:
         working-directory: mobile
         run: gradle assembleDebug --no-daemon
 
-      - name: Upload CineLyric APK
+      - name: Rename APK for release
+        run: cp mobile/app/build/outputs/apk/debug/app-debug.apk CineLyric-v2.0.0-pre.apk
+
+      - name: Upload CineLyric APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: CineLyric-debug-apk
-          path: mobile/app/build/outputs/apk/debug/app-debug.apk
+          path: CineLyric-v2.0.0-pre.apk
+
+      - name: Create GitHub Pre-release
+        if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || 'v2.0.0-pre' }}
+          name: CineLyric v2.0.0 (Pre-release)
+          prerelease: true
+          generate_release_notes: true
+          files: CineLyric-v2.0.0-pre.apk

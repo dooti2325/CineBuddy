@@ -64,7 +64,10 @@ fun CineLyricRemoteApp() {
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("cinelyric_prefs", Context.MODE_PRIVATE) }
     var serverUrl by remember {
-        mutableStateOf(prefs.getString("server_url", "http://10.147.179.224:8000") ?: "http://10.147.179.224:8000")
+        mutableStateOf(
+            prefs.getString("server_url", "https://cinelyrics.onrender.com")
+                ?: "https://cinelyrics.onrender.com"
+        )
     }
     var status by remember { mutableStateOf(ServerStatus()) }
     var showSettings by remember { mutableStateOf(false) }

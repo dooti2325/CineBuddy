@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: cinelyric-server
+    runtime: python
+    plan: free
+    buildCommand: pip install -r server/requirements.txt
+    startCommand: uvicorn app:app --app-dir server --host 0.0.0.0 --port $PORT
+    envVars:
+      - key: SPOTIFY_CLIENT_ID
+        sync: false
+      - key: SPOTIFY_CLIENT_SECRET
+        sync: false
+      - key: SPOTIFY_REDIRECT_URI
+        value: https://cinelyrics.onrender.com/callback
+      - key: SPOTIFY_CACHE_INFO
+        sync: false
+      - key: DEVICE_WS_TOKEN
+        sync: false
