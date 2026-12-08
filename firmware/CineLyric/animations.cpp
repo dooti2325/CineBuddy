@@ -13,16 +13,16 @@ static bool animOverridden = false;
 static char toastMsg[32] = {0};
 static unsigned long toastUntilMs = 0;
 
+static const char* const ANIM_LIST[] = {
+    "fade", "slide_left", "slide_up", "typewriter", "karaoke", "shake", "wave", "glitch"
+};
+static const int NUM_ANIMS = 8;
+
 void showToast(const char* msg, unsigned long durationMs) {
     strncpy(toastMsg, msg, sizeof(toastMsg) - 1);
     toastMsg[sizeof(toastMsg) - 1] = '\0';
     toastUntilMs = millis() + durationMs;
 }
-
-static const char* const ANIM_LIST[] = {
-    "fade", "slide_left", "slide_up", "typewriter", "karaoke", "shake", "wave", "glitch"
-};
-static const int NUM_ANIMS = 8;
 
 void displayInit() {
     u8g2.begin();
@@ -31,75 +31,131 @@ void displayInit() {
 
 void showStatusScreen(const char* line1, const char* line2) {
     u8g2.clearBuffer();
-    u8g2.drawFrame(0, 0, 128, 64);
+    u8g2.drawRFrame(2, 2, 124, 60, 4);
+
     u8g2.setFont(u8g2_font_helvB10_tr);
     int w1 = u8g2.getStrWidth(line1);
-    u8g2.drawStr((128 - w1) / 2, 26, line1);
+    u8g2.drawStr((128 - w1) / 2, 28, line1);
 
-    u8g2.setFont(u8g2_font_6x12_tr);
+    u8g2.setFont(u8g2_font_profont12_tr);
     int w2 = u8g2.getStrWidth(line2);
     u8g2.drawStr((128 - w2) / 2, 46, line2);
     u8g2.sendBuffer();
 }
 
-static const uint8_t* pickFont(const char* style, const char* text) {
-    const uint8_t* f = u8g2_font_helvB10_tr;
-    if (strcmp(style, "Large") == 0) {
-        f = u8g2_font_helvB14_tr;
-    } else if (strcmp(style, "Small") == 0) {
-        f = u8g2_font_6x12_tr;
+static void drawTruncatedText(const char* text, int x, int y, int maxW) {
+    if (u8g2.getStrWidth(text) <= maxW) {
+        u8g2.drawStr(x, y, text);
+        return;
     }
-    u8g2.setFont(f);
-    if (u8g2.getStrWidth(text) > 240) {
-        return u8g2_font_6x12_tr;
+    char buf[64];
+    strncpy(buf, text, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+    int len = strlen(buf);
+    while (len > 3) {
+        buf[len - 3] = '.';
+        buf[len - 2] = '.';
+        buf[len - 1] = '.';
+        buf[len] = '\0';
+        if (u8g2.getStrWidth(buf) <= maxW) {
+            break;
+        }
+        len--;
     }
-    return f;
+    u8g2.drawStr(x, y, buf);
 }
 
-static void drawWrappedCentered(const char* text, int baseY, int xOff, int yOff, const uint8_t* font, int maxChars = -1) {
-    u8g2.setFont(font);
+static int wrapText(const char* text, int maxW, char lines[3][64]) {
+    for (int i = 0; i < 3; i++) lines[i][0] = '\0';
+
     char buf[128];
     strncpy(buf, text, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
 
-    if (maxChars >= 0 && maxChars < (int)strlen(buf)) {
-        buf[maxChars] = '\0';
-    }
-
-    // Split into up to 3 wrapped lines fitting within 120px
-    char lines[3][64] = {{0}, {0}, {0}};
-    int lineCount = 0;
+    int lineIdx = 0;
     char* word = strtok(buf, " ");
-    while (word != nullptr && lineCount < 3) {
+    while (word != nullptr && lineIdx < 3) {
         char candidate[64];
-        if (strlen(lines[lineCount]) == 0) {
+        if (lines[lineIdx][0] == '\0') {
             snprintf(candidate, sizeof(candidate), "%s", word);
         } else {
-            snprintf(candidate, sizeof(candidate), "%s %s", lines[lineCount], word);
+            snprintf(candidate, sizeof(candidate), "%s %s", lines[lineIdx], word);
         }
 
-        if (u8g2.getStrWidth(candidate) <= 120 || strlen(lines[lineCount]) == 0) {
-            strncpy(lines[lineCount], candidate, sizeof(lines[lineCount]) - 1);
+        if (u8g2.getStrWidth(candidate) <= maxW || lines[lineIdx][0] == '\0') {
+            strncpy(lines[lineIdx], candidate, 63);
+            lines[lineIdx][63] = '\0';
         } else {
-            lineCount++;
-            if (lineCount < 3) {
-                strncpy(lines[lineCount], word, sizeof(lines[lineCount]) - 1);
+            lineIdx++;
+            if (lineIdx < 3) {
+                strncpy(lines[lineIdx], word, 63);
+                lines[lineIdx][63] = '\0';
+            } else {
+                return 4; // Overflowed 3 lines
             }
         }
         word = strtok(nullptr, " ");
     }
-    if (strlen(lines[0]) > 0) {
-        lineCount++;
+    return (lines[0][0] != '\0') ? (lineIdx + 1) : 0;
+}
+
+static const uint8_t* pickBestFont(const char* style, const char* text) {
+    const uint8_t* candidates[3] = {
+        u8g2_font_helvB14_tr,
+        u8g2_font_helvB10_tr,
+        u8g2_font_profont12_tr
+    };
+    int startIdx = 1; // Medium default
+    if (strcmp(style, "Large") == 0) startIdx = 0;
+    else if (strcmp(style, "Small") == 0) startIdx = 2;
+
+    char lines[3][64];
+    for (int i = startIdx; i < 3; i++) {
+        u8g2.setFont(candidates[i]);
+        int count = wrapText(text, 118, lines);
+        if (count <= 3) {
+            return candidates[i];
+        }
     }
+    return u8g2_font_profont12_tr;
+}
+
+static void drawWrappedCentered(const char* text, int xOff, int yOff, const uint8_t* font, int maxChars = -1) {
+    u8g2.setFont(font);
+    char lines[3][64];
+    int lineCount = wrapText(text, 118, lines);
+    if (lineCount > 3) lineCount = 3;
     if (lineCount == 0) return;
 
-    int lineH = u8g2.getAscent() - u8g2.getDescent() + 3;
-    int startY = baseY - ((lineCount - 1) * lineH) / 2 + yOff;
+    int ascent = u8g2.getAscent();
+    int descent = u8g2.getDescent(); // negative
+    int lineStep = ascent - descent + 2;
+    int blockH = (lineCount - 1) * lineStep + ascent;
 
+    // Content zone: y = 13..60 (height = 47)
+    int startY = 13 + (47 - blockH) / 2 + ascent + yOff;
+
+    int remaining = maxChars;
     for (int i = 0; i < lineCount; i++) {
-        int w = u8g2.getStrWidth(lines[i]);
-        int x = (128 - w) / 2 + xOff;
-        u8g2.drawStr(x, startY + i * lineH, lines[i]);
+        char renderLine[64];
+        strncpy(renderLine, lines[i], sizeof(renderLine) - 1);
+        renderLine[sizeof(renderLine) - 1] = '\0';
+
+        // Center using full line width so typewriter doesn't jitter left-to-right
+        int fullW = u8g2.getStrWidth(renderLine);
+        int x = (128 - fullW) / 2 + xOff;
+
+        if (maxChars >= 0) {
+            int len = strlen(renderLine);
+            if (remaining <= 0) {
+                continue;
+            }
+            if (remaining < len) {
+                renderLine[remaining] = '\0';
+            }
+            remaining -= len;
+        }
+        u8g2.drawStr(x, startY + i * lineStep, renderLine);
     }
 }
 
@@ -132,20 +188,24 @@ void setAnimationState(const AnimPacket& pkt) {
 
 void updateAnimation(bool wsConnected) {
     unsigned long elapsed = millis() - animStartMs;
-    const uint8_t* font = pickFont(currentPacket.font, currentPacket.lyric);
+    const uint8_t* font = pickBestFont(currentPacket.font, currentPacket.lyric);
 
     u8g2.clearBuffer();
 
-    // Top status bar: Toast feedback, track title, or connection indicator
-    u8g2.setFont(u8g2_font_5x7_tr);
+    // Top status bar (y = 0..11)
+    u8g2.setFont(u8g2_font_5x8_tr);
     if (millis() < toastUntilMs && strlen(toastMsg) > 0) {
-        u8g2.drawStr(2, 8, toastMsg);
+        drawTruncatedText(toastMsg, 2, 9, 102);
     } else if (strlen(currentPacket.title) > 0) {
-        u8g2.drawStr(2, 8, currentPacket.title);
+        drawTruncatedText(currentPacket.title, 2, 9, 102);
     } else {
-        u8g2.drawStr(2, 8, wsConnected ? "Connected" : "Offline");
+        u8g2.drawStr(2, 9, "CineLyric");
     }
-    u8g2.drawHLine(0, 10, 128);
+
+    const char* statusTag = wsConnected ? "LIVE" : "OFF";
+    int sw = u8g2.getStrWidth(statusTag);
+    u8g2.drawStr(126 - sw, 9, statusTag);
+    u8g2.drawHLine(0, 11, 128);
 
     int xOff = 0;
     int yOff = 0;
@@ -158,12 +218,12 @@ void updateAnimation(bool wsConnected) {
             contrast = (uint8_t)((elapsed * 255) / 450);
         }
     } else if (strcmp(anim, "slide_left") == 0) {
-        if (elapsed < 450) {
-            xOff = 128 - (int)((elapsed * 128) / 450);
+        if (elapsed < 420) {
+            xOff = 128 - (int)((elapsed * 128) / 420);
         }
     } else if (strcmp(anim, "slide_up") == 0) {
-        if (elapsed < 450) {
-            yOff = 48 - (int)((elapsed * 48) / 450);
+        if (elapsed < 420) {
+            yOff = 42 - (int)((elapsed * 42) / 420);
         }
     } else if (strcmp(anim, "typewriter") == 0) {
         int len = strlen(currentPacket.lyric);
@@ -172,25 +232,26 @@ void updateAnimation(bool wsConnected) {
             maxChars = 1 + (int)((elapsed * len) / dur);
         }
     } else if (strcmp(anim, "shake") == 0 || currentPacket.shake) {
-        if (elapsed < 500) {
-            xOff = random(-3, 4);
+        if (elapsed < 450) {
+            xOff = random(-2, 3);
             yOff = random(-2, 3);
         }
     } else if (strcmp(anim, "wave") == 0) {
-        yOff = (int)(sin(elapsed * 0.008f) * 3.0f);
+        yOff = (int)(sin(elapsed * 0.007f) * 2.5f);
     } else if (strcmp(anim, "glitch") == 0) {
-        if ((elapsed % 400) < 80) {
-            xOff = random(-5, 6);
+        if ((elapsed % 450) < 70) {
+            xOff = random(-4, 5);
         }
     }
 
     u8g2.setContrast(contrast);
-    drawWrappedCentered(currentPacket.lyric, 38, xOff, yOff, font, maxChars);
+    drawWrappedCentered(currentPacket.lyric, xOff, yOff, font, maxChars);
 
-    // Subtle karaoke progress bar at bottom when playing
+    // Subtle 2px progress bar at bottom when playing
     if (currentPacket.isPlaying && currentPacket.duration > 0) {
         int barW = (int)((elapsed * 128UL) / (unsigned long)currentPacket.duration);
         if (barW > 128) barW = 128;
+        u8g2.drawHLine(0, 63, 128);
         u8g2.drawBox(0, 62, barW, 2);
     }
 

@@ -86,14 +86,16 @@ fun CineLyricRemoteApp() {
         mode: String? = null,
         clockFace: String? = null,
         clockFormat: String? = null,
-        animation: String? = null
+        animation: String? = null,
+        translateTo: String? = null
     ) {
         scope.launch {
-            val res = ApiClient.sendControl(serverUrl, mode, clockFace, clockFormat, animation)
+            val res = ApiClient.sendControl(serverUrl, mode, clockFace, clockFormat, animation, translateTo)
             if (res.ok) {
                 status = status.copy(
                     mode = res.mode ?: status.mode,
-                    clockFace = res.clockFace ?: status.clockFace
+                    clockFace = res.clockFace ?: status.clockFace,
+                    translateTo = res.translateTo ?: status.translateTo
                 )
             } else {
                 snackbarHostState.showSnackbar(res.message)
@@ -243,6 +245,37 @@ fun CineLyricRemoteApp() {
                             Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), tint = SkyAccent)
                             Spacer(Modifier.width(6.dp))
                             Text("Next Anim", color = TextPrimary)
+                        }
+                    }
+                    Text(
+                        "LYRIC TRANSLATION",
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = TextMuted,
+                        letterSpacing = 0.8.sp
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf("off" to "Off", "en" to "EN", "es" to "ES", "fr" to "FR", "de" to "DE").forEach { (code, label) ->
+                            val selected = status.translateTo == code
+                            Surface(
+                                onClick = { runControl(translateTo = code) },
+                                modifier = Modifier.weight(1f).height(38.dp),
+                                shape = RoundedCornerShape(10.dp),
+                                color = if (selected) Color(0x2E38BDF8) else CardInner,
+                                border = BorderStroke(1.dp, if (selected) SkyAccent else BorderDark)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Text(
+                                        label,
+                                        color = if (selected) SkyAccent else TextPrimary,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                }
+                            }
                         }
                     }
                 }

@@ -5,9 +5,8 @@ A rebuilt real-time lyrics display system using an **ESP8266** (NodeMCU / Wemos 
 ## Project Structure
 
 - `server/` – Python FastAPI backend (Spotify OAuth + playback control, LRCLIB async lyrics, emotion/animation director, WebSocket server)
-- `firmware/CineLyric/` – Arduino IDE sketch for ESP8266 (OLED animations, WebSocket client, button/touch media controls)
-- `mobile/` – Native Android (Kotlin + Jetpack Compose) remote control app
-- `legacy/` – Archived v1 files
+- `firmware/CineLyric/` – Arduino IDE sketch for ESP8266 (OLED animations, 4 clock faces, WebSocket client, Wi-Fi provisioning portal, touch media controls)
+- `mobile/` – Native Android (Kotlin + Jetpack Compose) remote control & Wi-Fi setup app
 
 ---
 

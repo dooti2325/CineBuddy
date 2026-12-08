@@ -17,14 +17,16 @@ data class ServerStatus(
     val isPlaying: Boolean = false,
     val currentLyric: String = "---",
     val mode: String = "lyrics",
-    val clockFace: String = "modern"
+    val clockFace: String = "modern",
+    val translateTo: String = "en"
 )
 
 data class ActionResult(
     val ok: Boolean,
     val message: String,
     val mode: String? = null,
-    val clockFace: String? = null
+    val clockFace: String? = null,
+    val translateTo: String? = null
 )
 
 data class WifiNetwork(
@@ -76,7 +78,8 @@ object ApiClient {
                 isPlaying = track?.optBoolean("is_playing", false) ?: false,
                 currentLyric = json.optString("current_lyric", "").ifBlank { "---" },
                 mode = device?.optString("mode", "lyrics") ?: "lyrics",
-                clockFace = device?.optString("clock_face", "modern") ?: "modern"
+                clockFace = device?.optString("clock_face", "modern") ?: "modern",
+                translateTo = device?.optString("translate_to", "en") ?: "en"
             )
         } catch (_: Exception) {
             ServerStatus(reachable = false)
@@ -88,7 +91,8 @@ object ApiClient {
         mode: String? = null,
         clockFace: String? = null,
         clockFormat: String? = null,
-        animation: String? = null
+        animation: String? = null,
+        translateTo: String? = null
     ): ActionResult = withContext(Dispatchers.IO) {
         val urlStr = "${cleanUrl(baseUrl)}/api/device/control"
         try {
@@ -97,6 +101,7 @@ object ApiClient {
                 if (clockFace != null) put("clock_face", clockFace)
                 if (clockFormat != null) put("clock_format", clockFormat)
                 if (animation != null) put("animation", animation)
+                if (translateTo != null) put("translate_to", translateTo)
             }
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -116,7 +121,8 @@ object ApiClient {
                     ok = true,
                     message = "Updated",
                     mode = device?.optString("mode"),
-                    clockFace = device?.optString("clock_face")
+                    clockFace = device?.optString("clock_face"),
+                    translateTo = device?.optString("translate_to")
                 )
             } else {
                 ActionResult(ok = false, message = "HTTP $code")

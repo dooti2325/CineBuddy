@@ -123,9 +123,17 @@
             <button id="faceFlip" onclick="control({clock_face:'flip'})">Flip</button>
             <button id="faceBinary" onclick="control({clock_face:'binary'})">Binary</button>
         </div>
-        <div class="grid-2">
+        <div class="grid-2" style="margin-bottom:10px;">
             <button onclick="control({clock_format:'toggle'})">12H / 24H</button>
             <button onclick="control({animation:'next'})">Next Anim</button>
+        </div>
+        <div class="label" style="margin-top:6px;">Lyric Translation</div>
+        <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;">
+            <button id="langOff" onclick="control({translate_to:'off'})">Off</button>
+            <button id="langEn" onclick="control({translate_to:'en'})">EN</button>
+            <button id="langEs" onclick="control({translate_to:'es'})">ES</button>
+            <button id="langFr" onclick="control({translate_to:'fr'})">FR</button>
+            <button id="langDe" onclick="control({translate_to:'de'})">DE</button>
         </div>
     </div>
 
@@ -181,6 +189,10 @@
             ['modern', 'analog', 'flip', 'binary'].forEach(f => {
                 const el = document.getElementById('face' + f.charAt(0).toUpperCase() + f.slice(1));
                 if (el) el.classList.toggle('active', device.clock_face === f);
+            });
+            ['off', 'en', 'es', 'fr', 'de'].forEach(l => {
+                const el = document.getElementById('lang' + l.charAt(0).toUpperCase() + l.slice(1));
+                if (el) el.classList.toggle('active', device.translate_to === l);
             });
         }
 

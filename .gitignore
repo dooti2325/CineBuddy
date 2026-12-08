@@ -16,10 +16,16 @@ server/.cache-*
 .cache
 .env
 
-# ESP32 local secrets & build artifacts
-esp32/CineLyric/secrets.h
+# Firmware local secrets & build artifacts
+firmware/CineLyric/secrets.h
 .pio/
 build/
+
+# Android / Gradle build artifacts
+mobile/.gradle/
+mobile/app/build/
+mobile/local.properties
+*.apk
 
 # IDE and OS files
 .vscode/

@@ -1,6 +1,7 @@
 import asyncio
 import json
 import os
+import time
 from contextlib import asynccontextmanager
 from typing import Optional
 
@@ -12,25 +13,33 @@ from config import DEVICE_WS_TOKEN
 from director import Director
 from lyrics_service import LyricsService
 from spotify_client import SpotifyClient
+from translator import LyricsTranslator
 from ws_manager import WebSocketManager
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
 spotify = SpotifyClient()
 lyrics_service = LyricsService()
+translator = LyricsTranslator()
 director = Director()
 ws_manager = WebSocketManager(max_connections=10)
 
 # Shared playback & device state
 _state = {
+    "track": None,
     "track_id": None,
+    "raw_lyrics": [],
     "parsed_lyrics": [],
     "last_lyric_time": -999,
     "last_playing": False,
     "last_payload": None,
+    "sync_progress_ms": 0,
+    "sync_monotonic": 0.0,
+    "force_poll": False,
     "device": {
         "mode": "lyrics",
         "clock_face": "modern",
+        "translate_to": "en",
     },
 }
 
@@ -40,26 +49,34 @@ class DeviceControlRequest(BaseModel):
     clock_face: Optional[str] = None
     clock_format: Optional[str] = None
     animation: Optional[str] = None
+    translate_to: Optional[str] = None
 
 
-async def _build_current_packet(track: dict) -> dict:
+async def _build_current_packet(track: dict, progress_sec: float | None = None) -> tuple[dict, dict | None, dict]:
     """Fetches lyrics on track change and composes the current lyric packet."""
     if track["id"] != _state["track_id"]:
         print(f"[Sync] New track: {track['name']} - {track['artist']}")
         _state["track_id"] = track["id"]
-        _state["parsed_lyrics"] = await lyrics_service.fetch_lyrics(
+        raw = await lyrics_service.fetch_lyrics(
             track["name"],
             track["artist"],
             track.get("album"),
             track.get("duration_ms"),
         )
+        _state["raw_lyrics"] = raw
+        _state["parsed_lyrics"] = await translator.translate_lyrics(
+            track["id"], raw, _state["device"]["translate_to"]
+        )
         _state["last_lyric_time"] = -999
-        print(f"[Sync] Loaded {len(_state['parsed_lyrics'])} synced lyric lines")
+        print(f"[Sync] Loaded {len(_state['parsed_lyrics'])} synced lyric lines (lang={_state['device']['translate_to']})")
 
-    progress_sec = track.get("progress_ms", 0) / 1000.0
+    if progress_sec is None:
+        progress_sec = track.get("progress_ms", 0) / 1000.0
+
+    # Small 0.15s lookahead compensates for WS + OLED frame latency
     parsed = _state["parsed_lyrics"]
     if parsed:
-        cur_line, next_line = lyrics_service.get_current_and_next_line(parsed, progress_sec)
+        cur_line, next_line = lyrics_service.get_current_and_next_line(parsed, progress_sec + 0.15)
     else:
         cur_line, next_line = None, None
 
@@ -89,14 +106,31 @@ def _paused_packet(track: dict | None = None) -> dict:
 
 
 async def spotify_polling_loop() -> None:
+    """Polls Spotify every ~0.8s and interpolates lyric timing every 0.1s for crisp sync."""
+    last_spotify_poll = 0.0
+
     while True:
         try:
+            now = time.monotonic()
             if ws_manager.active_connections and spotify.is_authenticated():
-                track = await spotify.get_track_info_async()
+                # Refresh ground-truth playback state from Spotify every 0.8s (or immediately on media action)
+                if _state["force_poll"] or (now - last_spotify_poll) >= 0.8:
+                    _state["force_poll"] = False
+                    last_spotify_poll = now
+                    track = await spotify.get_track_info_async()
+                    _state["track"] = track
+                    if track and track.get("is_playing"):
+                        _state["sync_progress_ms"] = track.get("progress_ms", 0)
+                        _state["sync_monotonic"] = time.monotonic()
+
+                track = _state["track"]
                 if track and track.get("is_playing"):
                     state_changed = not _state["last_playing"]
                     _state["last_playing"] = True
-                    cur_line, _, payload = await _build_current_packet(track)
+                    elapsed_ms = (time.monotonic() - _state["sync_monotonic"]) * 1000.0
+                    est_progress_sec = (_state["sync_progress_ms"] + elapsed_ms) / 1000.0
+
+                    cur_line, _, payload = await _build_current_packet(track, est_progress_sec)
                     if cur_line["time"] != _state["last_lyric_time"] or state_changed:
                         _state["last_lyric_time"] = cur_line["time"]
                         _state["last_payload"] = payload
@@ -110,7 +144,7 @@ async def spotify_polling_loop() -> None:
         except Exception as exc:
             print(f"[Loop] Error: {exc}")
 
-        await asyncio.sleep(0.5)
+        await asyncio.sleep(0.1)
 
 
 @asynccontextmanager
@@ -120,6 +154,8 @@ async def lifespan(_: FastAPI):
         yield
     finally:
         task.cancel()
+        await lyrics_service.close()
+        await translator.close()
 
 
 app = FastAPI(title="CineLyric v2 Server", lifespan=lifespan)
@@ -157,6 +193,7 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(None)):
                 action = msg.get("action", "")
                 if action in {"toggle", "next", "previous"}:
                     ok, detail = await spotify.control_playback_async(action)
+                    _state["force_poll"] = True
                     print(f"[WS->Spotify] {action}: {ok} ({detail})")
                     await websocket.send_text(
                         json.dumps({"type": "media_ack", "action": action, "ok": ok, "detail": detail})
@@ -347,8 +384,16 @@ async def api_device_control(req: DeviceControlRequest):
         payload["clock_format"] = "toggle"
     if req.animation == "next":
         payload["animation"] = "next"
+    if req.translate_to in {"off", "en", "es", "fr", "de"}:
+        _state["device"]["translate_to"] = req.translate_to
+        if _state["raw_lyrics"]:
+            _state["parsed_lyrics"] = await translator.translate_lyrics(
+                _state["track_id"] or "", _state["raw_lyrics"], req.translate_to
+            )
+            _state["last_lyric_time"] = -999
 
-    await ws_manager.broadcast(payload)
+    if len(payload) > 1:
+        await ws_manager.broadcast(payload)
     return {"status": "ok", "broadcasted": payload, "device": _state["device"]}
 
 
