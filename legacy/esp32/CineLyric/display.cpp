@@ -211,3 +211,71 @@ void drawPhoneBadge(uint8_t battery, bool isCharging) {
     }
 }
 
+void drawWeatherScreen(int tempC, const char* condition, const char* city, int humidity) {
+    // 1. Header bar: City name
+    u8g2.setFont(u8g2_font_helvB08_tr);
+    const char* cityName = (city && strlen(city) > 0) ? city : "DeskBuddy";
+    u8g2.drawUTF8(4, 11, cityName);
+    u8g2.drawHLine(0, 13, 128);
+
+    // 2. Weather Icon (Left side, centered around x=26, y=36)
+    String condStr = condition ? String(condition) : "Sunny";
+    condStr.toLowerCase();
+
+    if (condStr.indexOf("sun") >= 0 || condStr.indexOf("clear") >= 0) {
+        // Sun icon
+        u8g2.drawDisc(26, 36, 7);
+        for (int i = 0; i < 8; i++) {
+            float angle = i * (3.14159f / 4.0f);
+            int x1 = 26 + (int)(cos(angle) * 9.0f);
+            int y1 = 36 + (int)(sin(angle) * 9.0f);
+            int x2 = 26 + (int)(cos(angle) * 13.0f);
+            int y2 = 36 + (int)(sin(angle) * 13.0f);
+            u8g2.drawLine(x1, y1, x2, y2);
+        }
+    } else if (condStr.indexOf("rain") >= 0 || condStr.indexOf("drizzle") >= 0 || condStr.indexOf("shower") >= 0) {
+        // Cloud + rain slashes
+        u8g2.drawDisc(22, 33, 6);
+        u8g2.drawDisc(30, 30, 8);
+        u8g2.drawDisc(38, 33, 5);
+        u8g2.drawBox(18, 33, 22, 5);
+        // Raindrops
+        u8g2.drawLine(20, 42, 17, 47);
+        u8g2.drawLine(28, 42, 25, 47);
+        u8g2.drawLine(36, 42, 33, 47);
+    } else if (condStr.indexOf("snow") >= 0) {
+        // Cloud + snow dots
+        u8g2.drawDisc(22, 33, 6);
+        u8g2.drawDisc(30, 30, 8);
+        u8g2.drawBox(18, 33, 20, 5);
+        u8g2.drawDisc(21, 43, 1);
+        u8g2.drawDisc(28, 45, 1);
+        u8g2.drawDisc(35, 43, 1);
+    } else {
+        // Cloud (Default for Cloudy, Fog, Overcast, etc.)
+        u8g2.drawDisc(20, 35, 7);
+        u8g2.drawDisc(28, 31, 9);
+        u8g2.drawDisc(37, 34, 6);
+        u8g2.drawBox(16, 35, 24, 6);
+    }
+
+    // 3. Big Temperature (Right side)
+    char tempBuf[16];
+    snprintf(tempBuf, sizeof(tempBuf), "%d\xb0" "C", tempC);
+    u8g2.setFont(u8g2_font_logisoso20_tf);
+    int tw = u8g2.getUTF8Width(tempBuf);
+    u8g2.drawUTF8(124 - tw, 38, tempBuf);
+
+    // 4. Condition Text (Below temp)
+    u8g2.setFont(u8g2_font_6x12_tf);
+    const char* condDisp = (condition && strlen(condition) > 0) ? condition : "Sunny";
+    int cw = u8g2.getUTF8Width(condDisp);
+    u8g2.drawUTF8(124 - cw, 52, condDisp);
+
+    // 5. Humidity badge at bottom left
+    u8g2.setFont(u8g2_font_4x6_tr);
+    char humBuf[20];
+    snprintf(humBuf, sizeof(humBuf), "HUMIDITY: %d%%", humidity);
+    u8g2.drawUTF8(4, 62, humBuf);
+}
+

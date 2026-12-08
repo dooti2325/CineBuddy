@@ -1,299 +1,362 @@
 import asyncio
-import time
 import json
 import os
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect, Query, status
-from fastapi.responses import HTMLResponse, FileResponse, RedirectResponse
-from anyascii import anyascii
+from contextlib import asynccontextmanager
+from typing import Optional
 
-from spotify import SpotifyManager
-from lyrics import LyricsManager
-from ai_director import AIDirector
-from websocket_server import WebSocketConnectionManager
+from fastapi import FastAPI, HTTPException, Query, WebSocket, WebSocketDisconnect, status
+from fastapi.responses import FileResponse, HTMLResponse, RedirectResponse
+from pydantic import BaseModel
+
 from config import DEVICE_WS_TOKEN
+from director import Director
+from lyrics_service import LyricsService
+from spotify_client import SpotifyClient
+from ws_manager import WebSocketManager
 
-app = FastAPI(title="CineLyric Server")
-ws_manager = WebSocketConnectionManager(max_connections=10)
-spotify_manager = SpotifyManager()
-lyrics_manager = LyricsManager()
-ai_director = AIDirector()
+STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
 
-# Global state
-current_track_id = None
-parsed_lyrics = []
-last_lyric_time = -1
+spotify = SpotifyClient()
+lyrics_service = LyricsService()
+director = Director()
+ws_manager = WebSocketManager(max_connections=10)
 
-@app.on_event("startup")
-async def startup_event():
-    # Start the background polling task
-    asyncio.create_task(spotify_polling_loop())
+# Shared playback & device state
+_state = {
+    "track_id": None,
+    "parsed_lyrics": [],
+    "last_lyric_time": -999,
+    "last_playing": False,
+    "last_payload": None,
+    "device": {
+        "mode": "lyrics",
+        "clock_face": "modern",
+    },
+}
 
-async def spotify_polling_loop():
-    global current_track_id, parsed_lyrics, last_lyric_time
-    last_playing_state = False
-    
+
+class DeviceControlRequest(BaseModel):
+    mode: Optional[str] = None
+    clock_face: Optional[str] = None
+    clock_format: Optional[str] = None
+    animation: Optional[str] = None
+
+
+async def _build_current_packet(track: dict) -> dict:
+    """Fetches lyrics on track change and composes the current lyric packet."""
+    if track["id"] != _state["track_id"]:
+        print(f"[Sync] New track: {track['name']} - {track['artist']}")
+        _state["track_id"] = track["id"]
+        _state["parsed_lyrics"] = await lyrics_service.fetch_lyrics(
+            track["name"],
+            track["artist"],
+            track.get("album"),
+            track.get("duration_ms"),
+        )
+        _state["last_lyric_time"] = -999
+        print(f"[Sync] Loaded {len(_state['parsed_lyrics'])} synced lyric lines")
+
+    progress_sec = track.get("progress_ms", 0) / 1000.0
+    parsed = _state["parsed_lyrics"]
+    if parsed:
+        cur_line, next_line = lyrics_service.get_current_and_next_line(parsed, progress_sec)
+    else:
+        cur_line, next_line = None, None
+
+    if not cur_line:
+        cur_line = {"time": -1, "text": f"{track['name']} - {track['artist']}"}
+        next_line = {"time": -1, "text": ""}
+
+    return cur_line, next_line, director.compose_packet(cur_line, next_line, track)
+
+
+def _paused_packet(track: dict | None = None) -> dict:
+    return {
+        "type": "lyric",
+        "time": -1,
+        "lyric": track["name"] if track else "Paused",
+        "next": track["artist"] if track else "Waiting for Spotify",
+        "animation": "fade",
+        "emotion": "Calm",
+        "scene": "Verse",
+        "font": "Medium",
+        "shake": False,
+        "duration": 5000,
+        "title": track["name"] if track else "",
+        "artist": track["artist"] if track else "",
+        "is_playing": False,
+    }
+
+
+async def spotify_polling_loop() -> None:
     while True:
         try:
-            # Only poll if we have active clients
-            if ws_manager.active_connections:
-                track_info = spotify_manager.get_track_info()
-                
-                if track_info:
-                    current_playing_state = track_info['is_playing']
-                    state_changed = (current_playing_state != last_playing_state)
-                    last_playing_state = current_playing_state
-                    
-                    if current_playing_state:
-                        # If track changed, asynchronously fetch new lyrics
-                        if track_info['id'] != current_track_id:
-                            print(f"[Loop] New track detected: {track_info['name']} by {track_info['artist']}")
-                            current_track_id = track_info['id']
-                            parsed_lyrics = await lyrics_manager.fetch_lyrics(
-                                track_info['name'], 
-                                track_info['artist'],
-                                track_info['album'],
-                                track_info['duration_ms']
-                            )
-                            last_lyric_time = -999
-                            print(f"[Loop] Fetched {len(parsed_lyrics)} lyric lines")
-                        
-                        # Sync logic
-                        progress_seconds = track_info['progress_ms'] / 1000.0
-                        if parsed_lyrics:
-                            current_lyric, next_lyric = lyrics_manager.get_current_and_next_line(parsed_lyrics, progress_seconds)
-                        else:
-                            # Fallback: display track name and artist if no synced lyrics
-                            current_lyric = {"time": -1, "text": f"{track_info['name']} - {track_info['artist']}"}
-                            next_lyric = {"time": -1, "text": ""}
-                        
-                        if not current_lyric:
-                            current_lyric = {"time": -2, "text": f"{track_info['name']} - {track_info['artist']}"}
-                        
-                        # If we moved to a new lyric line or state changed, broadcast it
-                        if current_lyric['time'] != last_lyric_time or state_changed:
-                            last_lyric_time = current_lyric['time']
-                            payload = ai_director.compose_packet(current_lyric, next_lyric, track_info)
-                            print(f"[Broadcast] {payload['title']} | {payload['lyric']} [{payload['animation']}]")
-                            await ws_manager.broadcast(payload)
-                else:
-                    if state_changed:
-                        print("[Loop] Spotify playback paused/stopped.")
-                        last_playing_state = False
-                        # Send a stop event to the client
-                        payload = {
-                            "time": -1,
-                            "lyric": "",
-                            "next": "",
-                            "animation": "fade",
-                            "progress": 0,
-                            "title": "",
-                            "artist": "",
-                            "bpm": 120.0,
-                            "energy": 0.5,
-                            "duration": 0,
-                            "is_playing": False,
-                            "beatStrength": 0.5,
-                            "bass": 0.5,
-                            "emotion": "Calm",
-                            "scene": "Verse",
-                            "secondary": "None",
-                            "font": "Medium",
-                            "x": 64,
-                            "y": 32,
-                            "shake": False,
-                            "invert": False,
-                            "particles": "None"
-                        }
+            if ws_manager.active_connections and spotify.is_authenticated():
+                track = await spotify.get_track_info_async()
+                if track and track.get("is_playing"):
+                    state_changed = not _state["last_playing"]
+                    _state["last_playing"] = True
+                    cur_line, _, payload = await _build_current_packet(track)
+                    if cur_line["time"] != _state["last_lyric_time"] or state_changed:
+                        _state["last_lyric_time"] = cur_line["time"]
+                        _state["last_payload"] = payload
                         await ws_manager.broadcast(payload)
-                        
-        except Exception as e:
-            print(f"[Loop] Error in polling loop: {e}")
-            
-        # Wait before next poll
+                elif _state["last_playing"]:
+                    _state["last_playing"] = False
+                    _state["last_lyric_time"] = -999
+                    payload = _paused_packet(track)
+                    _state["last_payload"] = payload
+                    await ws_manager.broadcast(payload)
+        except Exception as exc:
+            print(f"[Loop] Error: {exc}")
+
         await asyncio.sleep(0.5)
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    task = asyncio.create_task(spotify_polling_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+
+
+app = FastAPI(title="CineLyric v2 Server", lifespan=lifespan)
+
 
 @app.websocket("/ws")
 async def websocket_endpoint(websocket: WebSocket, token: str = Query(None)):
-    # Check optional client authorization token
     if DEVICE_WS_TOKEN and token != DEVICE_WS_TOKEN:
-        print("[WS] Unauthorized WebSocket connection attempt rejected.")
         await websocket.close(code=status.WS_1008_POLICY_VIOLATION)
         return
 
-    connected = await ws_manager.connect(websocket)
-    if not connected:
+    if not await ws_manager.connect(websocket):
         return
 
     try:
-        # Immediately push current playing song to the new client
-        track_info = spotify_manager.get_track_info()
-        if track_info and track_info.get('is_playing'):
-            progress_seconds = track_info['progress_ms'] / 1000.0
-            if parsed_lyrics:
-                cur_l, nxt_l = lyrics_manager.get_current_and_next_line(parsed_lyrics, progress_seconds)
+        if spotify.is_authenticated():
+            track = await spotify.get_track_info_async()
+            if track and track.get("is_playing"):
+                _, _, payload = await _build_current_packet(track)
             else:
-                cur_l = {"time": -1, "text": f"{track_info['name']} - {track_info['artist']}"}
-                nxt_l = {"time": -1, "text": ""}
-            if not cur_l:
-                cur_l = {"time": -1, "text": f"{track_info['name']} - {track_info['artist']}"}
-            payload = ai_director.compose_packet(cur_l, nxt_l, track_info)
+                payload = _paused_packet(track)
             await websocket.send_text(json.dumps(payload))
-            print(f"[WS] Initial state pushed: {payload['title']} | {payload['lyric']}")
-    except Exception as e:
-        print(f"[WS] Error pushing initial state: {e}")
+    except Exception as exc:
+        print(f"[WS] Initial push failed: {exc}")
 
     try:
         while True:
-            # Keep connection alive
-            await websocket.receive_text()
+            raw = await websocket.receive_text()
+            try:
+                msg = json.loads(raw)
+            except json.JSONDecodeError:
+                continue
+
+            if msg.get("type") == "media":
+                action = msg.get("action", "")
+                if action in {"toggle", "next", "previous"}:
+                    ok, detail = await spotify.control_playback_async(action)
+                    print(f"[WS->Spotify] {action}: {ok} ({detail})")
+                    await websocket.send_text(
+                        json.dumps({"type": "media_ack", "action": action, "ok": ok, "detail": detail})
+                    )
     except WebSocketDisconnect:
         ws_manager.disconnect(websocket)
-    except Exception as e:
-        print(f"[WS] Connection error: {e}")
+    except Exception as exc:
+        print(f"[WS] Connection closed: {exc}")
         ws_manager.disconnect(websocket)
 
-@app.get("/login")
-async def login():
-    """Initiates Spotify OAuth flow by redirecting to Spotify's authorization page."""
-    auth_url = spotify_manager.get_auth_url()
-    if not auth_url:
-        return HTMLResponse("<h3>Spotify Client ID or Secret not configured in .env</h3>", status_code=500)
-    return RedirectResponse(auth_url)
-
-@app.get("/callback")
-async def callback(code: str = Query(None), error: str = Query(None)):
-    """Handles OAuth redirect callback from Spotify."""
-    return await handle_auth_code(code, error)
 
 @app.get("/")
-async def root(code: str = Query(None), error: str = Query(None)):
-    """Handles homepage or root OAuth redirect if configured without /callback."""
+async def dashboard(code: str = Query(None), error: str = Query(None)):
     if code or error:
-        return await handle_auth_code(code, error)
+        return await _handle_auth_callback(code, error)
 
-    # Render Dashboard Homepage
-    is_auth = spotify_manager.is_authenticated()
-    auth_badge = '<span style="color: #34d399; font-weight: bold;">Connected 🟢</span>' if is_auth else '<span style="color: #f87171; font-weight: bold;">Not Connected 🔴</span>'
-    
-    track_info = spotify_manager.get_track_info() if is_auth else None
-    if track_info and track_info.get('is_playing'):
-        track_html = f"""
-        <div style="background: rgba(56, 189, 248, 0.1); border: 1px solid rgba(56, 189, 248, 0.3); border-radius: 10px; padding: 15px; margin: 20px 0;">
-            <p style="margin: 0; font-size: 0.9rem; color: #38bdf8;">🎵 Currently Playing:</p>
-            <h2 style="margin: 6px 0; font-size: 1.3rem;">{track_info['name']}</h2>
-            <p style="margin: 0; color: #94a3b8;">{track_info['artist']} &bull; {track_info['album']}</p>
+    is_auth = spotify.is_authenticated()
+    track = await spotify.get_track_info_async() if is_auth else None
+
+    status_badge = (
+        '<span style="color:#34d399;font-weight:700;">Connected</span>'
+        if is_auth
+        else '<span style="color:#f87171;font-weight:700;">Not Connected</span>'
+    )
+
+    if track:
+        state_label = "Playing" if track["is_playing"] else "Paused"
+        track_block = f"""
+        <div class="box info">
+            <div class="label">Currently {state_label} ({track['device'] or 'Spotify'})</div>
+            <div class="title">{track['name']}</div>
+            <div class="sub">{track['artist']} &bull; {track['album']}</div>
+            <div class="controls">
+                <button onclick="sendMedia('previous')">Prev</button>
+                <button onclick="sendMedia('toggle')">Play / Pause</button>
+                <button onclick="sendMedia('next')">Next</button>
+            </div>
         </div>
         """
     elif is_auth:
-        track_html = """
-        <div style="background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 10px; padding: 15px; margin: 20px 0;">
-            <p style="margin: 0; color: #94a3b8;">Spotify is connected. Start playing any song on your Spotify app to see real-time lyrics & animations!</p>
+        track_block = """
+        <div class="box">
+            <p class="sub">Spotify is connected. Start playing a song on any Spotify app, then refresh.</p>
+            <div class="controls">
+                <button onclick="sendMedia('previous')">Prev</button>
+                <button onclick="sendMedia('toggle')">Play / Pause</button>
+                <button onclick="sendMedia('next')">Next</button>
+            </div>
         </div>
         """
     else:
-        track_html = """
-        <div style="background: rgba(248, 113, 113, 0.1); border: 1px solid rgba(248, 113, 113, 0.3); border-radius: 10px; padding: 20px; margin: 20px 0;">
-            <p style="margin: 0 0 12px 0; color: #f87171;">Spotify is not connected. Click below to link your Spotify account:</p>
-            <a href="/login" style="display: inline-block; background: #1db954; color: white; padding: 10px 20px; border-radius: 20px; font-weight: bold; text-decoration: none;">🔗 Connect Spotify Account</a>
+        track_block = """
+        <div class="box warn">
+            <p style="margin:0 0 12px 0;">Connect your Spotify account to enable playback sync and media controls.</p>
+            <a class="btn primary" href="/login">Connect Spotify</a>
         </div>
         """
 
     return HTMLResponse(
-        f"""
-        <!DOCTYPE html>
-        <html>
-            <head>
-                <title>CineLyric & DeskBuddy Dashboard</title>
-                <meta name="viewport" content="width=device-width, initial-scale=1">
-                <style>
-                    body {{ font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0c0f17; color: #f1f5f9; padding: 30px; max-width: 800px; margin: auto; line-height: 1.5; }}
-                    h1 {{ color: #38bdf8; margin-bottom: 4px; }}
-                    .card {{ background: rgba(22, 28, 45, 0.7); border: 1px solid rgba(255, 255, 255, 0.08); border-radius: 14px; padding: 20px; margin-bottom: 20px; }}
-                    code {{ background: #1e293b; padding: 3px 6px; border-radius: 4px; color: #38bdf8; font-size: 0.9em; }}
-                    a {{ color: #38bdf8; text-decoration: none; }}
-                    .btn {{ display: inline-block; background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); padding: 8px 16px; border-radius: 8px; color: #f1f5f9; margin-right: 10px; font-weight: 500; }}
-                    .btn:hover {{ background: rgba(255,255,255,0.15); }}
-                </style>
-            </head>
-            <body>
-                <h1>🎬 CineLyric & DeskBuddy</h1>
-                <p style="color: #94a3b8; margin-top: 0;">Real-time cinematic lyrics & emotion engine</p>
-
-                <div class="card">
-                    <div style="display: flex; justify-content: space-between; align-items: center;">
-                        <span style="font-size: 1.1rem; font-weight: 600;">Spotify Status</span>
-                        <span>{auth_badge}</span>
-                    </div>
-                    {track_html}
-                    <div>
-                        <a class="btn" href="/login">Re-authenticate Spotify</a>
-                        <a class="btn" href="/ble">Open Web Bluetooth Controller</a>
-                    </div>
-                </div>
-
-                <div class="card">
-                    <h3 style="margin-top: 0; color: #818cf8;">📡 Endpoints & Provisioning</h3>
-                    <p>WebSocket URL: <code>ws://&lt;host&gt;:8000/ws</code> or <code>wss://cinelyrics.onrender.com/ws</code></p>
-                    <p>Active Clients Connected: <b>{len(ws_manager.active_connections)}</b> / {ws_manager.max_connections}</p>
-                </div>
-            </body>
-        </html>
-        """
+        f"""<!DOCTYPE html>
+<html>
+<head>
+    <title>CineLyric v2</title>
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <style>
+        body {{ font-family: system-ui, sans-serif; background: #0c0f17; color: #f1f5f9; max-width: 720px; margin: 40px auto; padding: 0 20px; }}
+        .card {{ background: #161c2d; border: 1px solid #26314d; border-radius: 14px; padding: 20px; margin-bottom: 16px; }}
+        .row {{ display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }}
+        .box {{ background: #101522; border: 1px solid #26314d; border-radius: 10px; padding: 16px; margin-bottom: 16px; }}
+        .box.info {{ border-color: #0284c7; }}
+        .box.warn {{ border-color: #b91c1c; }}
+        .label {{ color: #38bdf8; font-size: 0.85rem; margin-bottom: 4px; }}
+        .title {{ font-size: 1.25rem; font-weight: 700; }}
+        .sub {{ color: #94a3b8; margin-top: 4px; }}
+        .controls {{ display: flex; gap: 10px; margin-top: 14px; }}
+        button, .btn {{ background: #1e293b; color: #f1f5f9; border: 1px solid #334155; padding: 8px 14px; border-radius: 8px; cursor: pointer; text-decoration: none; font-weight: 600; display: inline-block; }}
+        button:hover, .btn:hover {{ background: #334155; }}
+        .btn.primary {{ background: #1db954; border-color: #1db954; color: #fff; }}
+        #msg {{ color: #94a3b8; font-size: 0.85rem; margin-top: 10px; }}
+        code {{ background: #101522; padding: 2px 6px; border-radius: 4px; color: #38bdf8; }}
+    </style>
+</head>
+<body>
+    <h1>CineLyric v2</h1>
+    <div class="card">
+        <div class="row">
+            <strong>Spotify Status</strong>
+            {status_badge}
+        </div>
+        {track_block}
+        <a class="btn primary" href="/app">Open Mobile Remote</a>
+        <a class="btn" href="/login">Re-authenticate Spotify</a>
+        <a class="btn" href="/docs">API Docs</a>
+        <div id="msg"></div>
+    </div>
+    <div class="card">
+        <div class="row" style="margin-bottom:6px;">
+            <strong>WebSocket Endpoint</strong>
+            <span>{len(ws_manager.active_connections)} / {ws_manager.max_connections} connected</span>
+        </div>
+        <code>ws://&lt;host&gt;:8000/ws</code>
+    </div>
+    <script>
+        async function sendMedia(action) {{
+            const res = await fetch('/api/media/' + action, {{ method: 'POST' }});
+            const data = await res.json();
+            document.getElementById('msg').textContent = data.message || data.detail || JSON.stringify(data);
+        }}
+    </script>
+</body>
+</html>"""
     )
 
-async def handle_auth_code(code: str, error: str):
+
+@app.get("/login")
+async def login():
+    auth_url = spotify.get_auth_url()
+    if not auth_url:
+        return HTMLResponse("<h3>Spotify credentials missing in server/.env</h3>", status_code=500)
+    return RedirectResponse(auth_url)
+
+
+@app.get("/callback")
+async def callback(code: str = Query(None), error: str = Query(None)):
+    return await _handle_auth_callback(code, error)
+
+
+async def _handle_auth_callback(code: str | None, error: str | None):
     if error:
-        return HTMLResponse(
-            f"""
-            <html>
-                <body style="font-family: sans-serif; background: #0c0f17; color: #f1f5f9; padding: 40px; text-align: center;">
-                    <h1 style="color: #f87171;">❌ Spotify Authorization Error</h1>
-                    <p style="color: #94a3b8;">{error}</p>
-                    <a href="/" style="color: #38bdf8;">Return to Dashboard</a>
-                </body>
-            </html>
-            """, status_code=400
-        )
+        return HTMLResponse(f"<h2>Spotify Auth Error</h2><p>{error}</p><a href='/'>Back</a>", status_code=400)
+    if not code:
+        return HTMLResponse("<h2>Missing authorization code</h2><a href='/'>Back</a>", status_code=400)
 
-    if code:
-        success, message, token_json = spotify_manager.exchange_code(code)
-        if success:
-            return HTMLResponse(
-                f"""
-                <html>
-                    <body style="font-family: sans-serif; background: #0c0f17; color: #f1f5f9; padding: 40px; text-align: center;">
-                        <h1 style="color: #34d399;">✅ Spotify Connected Successfully!</h1>
-                        <p style="color: #94a3b8;">CineLyric is now authorized and ready to stream synced lyrics to your DeskBuddy OLED.</p>
-                        <div style="max-width: 650px; margin: 30px auto; background: #162032; padding: 20px; border-radius: 12px; text-align: left; border: 1px solid rgba(255,255,255,0.1);">
-                            <p style="color: #38bdf8; font-weight: bold; margin-top: 0;">🚀 For Render Deployment (Permanent Session):</p>
-                            <p style="font-size: 0.85rem; color: #94a3b8;">Because Render instances sleep after inactivity, copy this token and add it as an Environment Variable named <code>SPOTIFY_CACHE_INFO</code> on your Render dashboard:</p>
-                            <textarea style="width: 100%; height: 90px; background: #0b0f19; color: #34d399; font-family: monospace; font-size: 0.8rem; padding: 8px; border-radius: 6px; border: 1px solid #334155;" readonly>{token_json}</textarea>
-                        </div>
-                        <p style="margin-top: 25px;"><a href="/" style="background: #2563eb; color: white; padding: 10px 20px; border-radius: 8px; text-decoration: none; font-weight: bold;">Go to Dashboard</a></p>
-                    </body>
-                </html>
-                """
-            )
-        else:
-            return HTMLResponse(
-                f"""
-                <html>
-                    <body style="font-family: sans-serif; background: #0c0f17; color: #f1f5f9; padding: 40px; text-align: center;">
-                        <h1 style="color: #f87171;">❌ Token Exchange Failed</h1>
-                        <p style="color: #94a3b8;">{message}</p>
-                        <p><a href="/login" style="color: #38bdf8;">Try Again</a></p>
-                    </body>
-                </html>
-                """, status_code=400
-            )
+    ok, msg, token_json = spotify.exchange_code(code)
+    if not ok:
+        return HTMLResponse(f"<h2>Token Exchange Failed</h2><p>{msg}</p><a href='/login'>Try Again</a>", status_code=400)
 
-@app.get("/ble")
-async def get_ble():
-    current_dir = os.path.dirname(__file__)
-    for candidate in [
-        os.path.join(current_dir, "ble_test.html"),
-        os.path.join(current_dir, "..", "tools", "ble_test.html")
-    ]:
-        if os.path.exists(candidate):
-            return FileResponse(os.path.abspath(candidate), media_type="text/html")
-    return HTMLResponse("<h3>ble_test.html not found</h3>", status_code=404)
+    return HTMLResponse(
+        f"""<!DOCTYPE html>
+<html>
+<body style="font-family:system-ui,sans-serif;background:#0c0f17;color:#f1f5f9;padding:40px;max-width:680px;margin:auto;">
+    <h2 style="color:#34d399;">Spotify Connected</h2>
+    <p>Token cached locally in <code>server/.cache</code>.</p>
+    <p style="color:#94a3b8;font-size:0.9rem;">For Render deployment, copy this into <code>SPOTIFY_CACHE_INFO</code>:</p>
+    <textarea readonly style="width:100%;height:90px;background:#101522;color:#34d399;padding:10px;border-radius:8px;border:1px solid #334155;">{token_json}</textarea>
+    <p style="margin-top:20px;"><a href="/" style="color:#38bdf8;">Return to Dashboard</a></p>
+</body>
+</html>"""
+    )
+
+
+@app.get("/app")
+async def mobile_app():
+    return FileResponse(os.path.join(STATIC_DIR, "mobile.html"), media_type="text/html")
+
+
+@app.get("/manifest.json")
+async def manifest():
+    return FileResponse(os.path.join(STATIC_DIR, "manifest.json"), media_type="application/manifest+json")
+
+
+@app.get("/api/status")
+async def api_status():
+    is_auth = spotify.is_authenticated()
+    track = await spotify.get_track_info_async() if is_auth else None
+    last_payload = _state.get("last_payload") or {}
+    return {
+        "authenticated": is_auth,
+        "ws_clients": len(ws_manager.active_connections),
+        "track": track,
+        "current_lyric": last_payload.get("lyric", ""),
+        "device": _state["device"],
+    }
+
+
+@app.post("/api/device/control")
+async def api_device_control(req: DeviceControlRequest):
+    payload: dict = {"type": "control"}
+    if req.mode in {"lyrics", "clock"}:
+        _state["device"]["mode"] = req.mode
+        payload["mode"] = req.mode
+    if req.clock_face in {"modern", "analog", "flip", "binary", "next"}:
+        if req.clock_face != "next":
+            _state["device"]["clock_face"] = req.clock_face
+        _state["device"]["mode"] = "clock"
+        payload["clock_face"] = req.clock_face
+    if req.clock_format == "toggle":
+        payload["clock_format"] = "toggle"
+    if req.animation == "next":
+        payload["animation"] = "next"
+
+    await ws_manager.broadcast(payload)
+    return {"status": "ok", "broadcasted": payload, "device": _state["device"]}
+
+
+@app.post("/api/media/{action}")
+async def api_media(action: str):
+    if action not in {"toggle", "next", "previous"}:
+        raise HTTPException(status_code=400, detail="Action must be toggle, next, or previous")
+    ok, message = await spotify.control_playback_async(action)
+    if not ok:
+        raise HTTPException(status_code=400, detail=message)
+    return {"status": "ok", "action": action, "message": message}

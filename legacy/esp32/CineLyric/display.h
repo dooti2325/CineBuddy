@@ -20,5 +20,6 @@ void drawText(const char* text, int x, int y, const uint8_t* font);
 // DeskBuddy BLE UI Components
 void drawNotificationPopup(const char* app, const char* title, const char* message);
 void drawPhoneBadge(uint8_t battery, bool isCharging);
+void drawWeatherScreen(int tempC, const char* condition, const char* city, int humidity);
 
 #endif // DISPLAY_H

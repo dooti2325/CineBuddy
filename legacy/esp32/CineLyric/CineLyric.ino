@@ -74,6 +74,8 @@ void handleSingleTap() {
         cycleAnimation();
     } else if (currentMode == MODE_VISUALS) {
         cycleVisuals();
+    } else if (currentMode == MODE_WEATHER) {
+        currentMode = MODE_LYRICS;
     } else {
         if (isAsleep) {
             playFaceAnimation(ANIM_WAKE);
@@ -89,12 +91,12 @@ void handleDoubleTap() {
     if (currentMode == MODE_LYRICS) {
         currentMode = MODE_VISUALS;
     } else if (currentMode == MODE_VISUALS) {
+        currentMode = MODE_WEATHER;
+    } else if (currentMode == MODE_WEATHER) {
         currentMode = MODE_FACE;
         playFaceAnimation(ANIM_WAKE);
     } else {
-        if (!isAsleep) {
-            playFaceAnimation(ANIM_LAUGH);
-        }
+        currentMode = MODE_LYRICS;
     }
 }
 
@@ -312,6 +314,15 @@ void loop() {
             updateAnimation();
         } else if (currentMode == MODE_VISUALS) {
             updateVisuals();
+        } else if (currentMode == MODE_WEATHER) {
+            WeatherData w = bleGetWeather();
+            displayClear();
+            drawWeatherScreen(w.tempC, w.condition.c_str(), w.city.c_str(), w.humidity);
+            PhoneStatusData phone = bleGetPhoneStatus();
+            if (phone.updated) {
+                drawPhoneBadge(phone.battery, phone.isCharging);
+            }
+            displayUpdate();
         } else {
             updateFace();
         }

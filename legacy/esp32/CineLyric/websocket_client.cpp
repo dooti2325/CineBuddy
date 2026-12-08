@@ -7,6 +7,7 @@
 #include "visuals.h"
 #include "face.h"
 #include "display.h"
+#include "ble_manager.h"
 
 static WebSocketsClient webSocket;
 
@@ -34,6 +35,17 @@ void webSocketEvent(WStype_t type, uint8_t * payload, size_t length) {
             if (error) {
                 Serial.print(F("[WSc] deserializeJson() failed: "));
                 Serial.println(error.f_str());
+                return;
+            }
+
+            // Check if packet contains weather data
+            if (doc.containsKey("temp") || doc["type"] == "weather") {
+                int temp = doc["temp"] | 25;
+                const char* cond = doc["cond"] | doc["condition"] | "Sunny";
+                const char* city = doc["city"] | "DeskBuddy";
+                int hum = doc["humidity"] | doc["hum"] | 50;
+                bleSetWeather(temp, cond, city, hum);
+                Serial.printf("[WSc] Weather received via WS: %d°C, %s, %s, %d%%\n", temp, cond, city, hum);
                 return;
             }
             
@@ -107,12 +119,24 @@ void websocketSetup() {
     }
     
     Serial.printf("[WSc] Free Heap: %u bytes\n", (unsigned int)ESP.getFreeHeap());
+
+    // Sanitize host string: strip protocols and trailing slashes
+    String cleanHost = WEBSOCKET_HOST;
+    cleanHost.replace("https://", "");
+    cleanHost.replace("http://", "");
+    cleanHost.replace("wss://", "");
+    cleanHost.replace("ws://", "");
+    cleanHost.trim();
+    while (cleanHost.endsWith("/")) {
+        cleanHost.remove(cleanHost.length() - 1);
+    }
+
     if (WEBSOCKET_PORT == 443) {
-        Serial.printf("[WSc] Initializing SSL WebSocket (WSS) to %s:%d%s\n", WEBSOCKET_HOST, WEBSOCKET_PORT, path.c_str());
-        webSocket.beginSSL(WEBSOCKET_HOST, WEBSOCKET_PORT, path.c_str());
+        Serial.printf("[WSc] Initializing SSL WebSocket (WSS) to %s:%d%s\n", cleanHost.c_str(), WEBSOCKET_PORT, path.c_str());
+        webSocket.beginSSL(cleanHost.c_str(), WEBSOCKET_PORT, path.c_str());
     } else {
-        Serial.printf("[WSc] Initializing plain WebSocket (WS) to %s:%d%s\n", WEBSOCKET_HOST, WEBSOCKET_PORT, path.c_str());
-        webSocket.begin(WEBSOCKET_HOST, WEBSOCKET_PORT, path.c_str());
+        Serial.printf("[WSc] Initializing plain WebSocket (WS) to %s:%d%s\n", cleanHost.c_str(), WEBSOCKET_PORT, path.c_str());
+        webSocket.begin(cleanHost.c_str(), WEBSOCKET_PORT, path.c_str());
     }
     
     webSocket.onEvent(webSocketEvent);

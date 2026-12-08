@@ -26,8 +26,10 @@ const char *const WEBSOCKET_TOKEN = SECRET_WS_TOKEN;
 // Option A (Render Cloud): WEBSOCKET_HOST = "cinelyrics.onrender.com",
 // WEBSOCKET_PORT = 443 Option B (Local Hotspot PC): WEBSOCKET_HOST =
 // "10.175.120.224", WEBSOCKET_PORT = 8000
-const char *const WEBSOCKET_HOST = "cinelyrics.onrender.com/"; // Your Render URL (without https://)
-const int WEBSOCKET_PORT = 443; // 443 for secure websockets (WSS), 8000 for local WS
+const char *const WEBSOCKET_HOST =
+    "cinelyrics.onrender.com"; // Your Render URL (without https://)
+const int WEBSOCKET_PORT =
+    443; // 443 for secure websockets (WSS), 8000 for local WS
 const char *const WEBSOCKET_PATH = "/ws";
 
 // Display Configuration

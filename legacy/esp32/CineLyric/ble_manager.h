@@ -20,6 +20,15 @@ struct PhoneStatusData {
     bool updated;
 };
 
+struct WeatherData {
+    int tempC;
+    String condition;
+    String city;
+    int humidity;
+    bool valid;
+    unsigned long receivedAt;
+};
+
 enum MediaAction {
     MEDIA_NONE,
     MEDIA_TOGGLE,
@@ -53,5 +62,10 @@ FaceAnim bleConsumePendingFaceAnim();
 bool bleHasWifiConfigUpdate();
 bool bleGetWifiConfig(String& ssid, String& password);
 void bleSetWifiStatus(const char* status);
+
+// Weather Management API (Thread-safe)
+bool bleHasWeatherUpdate();
+WeatherData bleGetWeather();
+void bleSetWeather(int tempC, const char* condition, const char* city, int humidity);
 
 #endif // BLE_MANAGER_H

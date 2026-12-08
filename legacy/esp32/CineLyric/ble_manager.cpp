@@ -1,6 +1,7 @@
 #include "ble_manager.h"
 #include "config.h"
 #include "face.h"
+#include <ArduinoJson.h>
 
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -25,6 +26,8 @@ static BLECharacteristic* pCharWifiStatus = nullptr;
 
 static NotificationData currentNotification = {"", "", "", "", false, 0};
 static PhoneStatusData currentPhoneStatus = {100, false, 0, false};
+static WeatherData currentWeatherData = {25, "Sunny", "DeskBuddy", 50, false, 0};
+static bool hasWeatherUpdateFlag = false;
 static MediaAction pendingMediaAction = MEDIA_NONE;
 
 // Thread-safe Face Animation Queue
@@ -225,6 +228,56 @@ static PhoneCallbacks phoneCallbacks;
 static MediaCallbacks mediaCallbacks;
 static WifiConfigCallbacks wifiConfigCallbacks;
 
+// Weather Characteristics Callback
+class WeatherCallbacks : public BLECharacteristicCallbacks {
+    void onWrite(BLECharacteristic* pCharacteristic) override {
+        String value = pCharacteristic->getValue();
+        if (value.length() > 128) value = value.substring(0, 128);
+
+        int temp = 25;
+        String cond = "Sunny";
+        String city = "DeskBuddy";
+        int hum = 50;
+
+        if (value.startsWith("{")) {
+            StaticJsonDocument<256> doc;
+            DeserializationError err = deserializeJson(doc, value.c_str());
+            if (!err) {
+                temp = doc["temp"] | 25;
+                const char* cStr = doc["cond"] | doc["condition"] | "Sunny";
+                const char* ctStr = doc["city"] | "DeskBuddy";
+                cond = cStr;
+                city = ctStr;
+                hum = doc["hum"] | doc["humidity"] | 50;
+            }
+        } else {
+            // Comma-delimited parse: temp,condition,city,humidity
+            int c1 = value.indexOf(',');
+            if (c1 > 0) {
+                temp = value.substring(0, c1).toInt();
+                int c2 = value.indexOf(',', c1 + 1);
+                if (c2 > 0) {
+                    cond = value.substring(c1 + 1, c2);
+                    int c3 = value.indexOf(',', c2 + 1);
+                    if (c3 > 0) {
+                        city = value.substring(c2 + 1, c3);
+                        hum = value.substring(c3 + 1).toInt();
+                    } else {
+                        city = value.substring(c2 + 1);
+                    }
+                } else {
+                    cond = value.substring(c1 + 1);
+                }
+            }
+        }
+
+        bleSetWeather(temp, cond.c_str(), city.c_str(), hum);
+        Serial.printf("[BLE] Weather updated: %d°C, %s, %s, %d%%\n", temp, cond.c_str(), city.c_str(), hum);
+    }
+};
+
+static WeatherCallbacks weatherCallbacks;
+
 void bleSetup() {
     if (!bleMutex) {
         bleMutex = xSemaphoreCreateMutex();
@@ -363,6 +416,16 @@ void bleSetup() {
     pCharWifiStatus->addDescriptor(new BLE2902());
     pCharWifiStatus->setValue("IDLE");
     pWifiService->start();
+
+    // 7. WEATHER SERVICE
+    BLEService* pWeatherService = pServer->createService(SERVICE_WEATHER_UUID);
+    BLECharacteristic* pCharWeather = pWeatherService->createCharacteristic(
+        CHAR_WEATHER_DATA_UUID,
+        BLECharacteristic::PROPERTY_WRITE | BLECharacteristic::PROPERTY_READ
+    );
+    pCharWeather->setCallbacks(&weatherCallbacks);
+    pCharWeather->setValue("25,Sunny,DeskBuddy,50");
+    pWeatherService->start();
 
     // Setup Advertising
     BLEAdvertising* pAdvertising = BLEDevice::getAdvertising();
@@ -504,4 +567,31 @@ void bleSetWifiStatus(const char* status) {
             pCharWifiStatus->notify();
         }
     }
+}
+
+bool bleHasWeatherUpdate() {
+    BLE_LOCK();
+    bool res = hasWeatherUpdateFlag;
+    hasWeatherUpdateFlag = false;
+    BLE_UNLOCK();
+    return res;
+}
+
+WeatherData bleGetWeather() {
+    BLE_LOCK();
+    WeatherData w = currentWeatherData;
+    BLE_UNLOCK();
+    return w;
+}
+
+void bleSetWeather(int tempC, const char* condition, const char* city, int humidity) {
+    BLE_LOCK();
+    currentWeatherData.tempC = tempC;
+    currentWeatherData.condition = (condition && strlen(condition) > 0) ? condition : "Sunny";
+    currentWeatherData.city = (city && strlen(city) > 0) ? city : "DeskBuddy";
+    currentWeatherData.humidity = humidity;
+    currentWeatherData.valid = true;
+    currentWeatherData.receivedAt = millis();
+    hasWeatherUpdateFlag = true;
+    BLE_UNLOCK();
 }

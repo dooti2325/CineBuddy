@@ -1,11 +1,7 @@
 fastapi
-uvicorn
-websockets
+uvicorn[standard]
 spotipy
 python-dotenv
-requests
 aiohttp
 anyascii
 vaderSentiment
-librosa
-soundfile

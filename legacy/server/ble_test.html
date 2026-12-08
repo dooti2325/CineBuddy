@@ -388,6 +388,43 @@
             <button class="btn btn-primary" id="btnSendWifi" disabled>Save & Connect Buddy to Wi-Fi</button>
         </div>
 
+        <!-- WEATHER SYNC CARD -->
+        <div class="card">
+            <div class="card-header">
+                <div class="card-title">7. Live Weather Sync</div>
+                <span id="valWeatherBadge" style="font-size: 0.75rem; padding: 3px 8px; border-radius: 6px; background: rgba(255,255,255,0.06); color: var(--accent-primary);">Live</span>
+            </div>
+            <div style="display: grid; grid-template-columns: 1fr 1fr; gap: 10px;">
+                <div class="form-group">
+                    <label>City / Location</label>
+                    <input type="text" id="weatherCity" value="My City" disabled>
+                </div>
+                <div class="form-group">
+                    <label>Temperature (°C)</label>
+                    <input type="number" id="weatherTemp" value="26" disabled>
+                </div>
+                <div class="form-group">
+                    <label>Condition</label>
+                    <select id="weatherCond" style="background: rgba(10, 14, 26, 0.8); border: 1px solid rgba(255, 255, 255, 0.12); border-radius: 8px; padding: 9px 12px; color: var(--text-main); font-size: 0.88rem; outline: none;" disabled>
+                        <option value="Sunny">☀️ Sunny / Clear</option>
+                        <option value="Partly Cloudy">⛅ Partly Cloudy</option>
+                        <option value="Cloudy">☁️ Cloudy</option>
+                        <option value="Rainy">🌧️ Rainy</option>
+                        <option value="Thunderstorm">⛈️ Thunderstorm</option>
+                        <option value="Snow">❄️ Snow</option>
+                    </select>
+                </div>
+                <div class="form-group">
+                    <label>Humidity (%)</label>
+                    <input type="number" id="weatherHum" value="55" min="0" max="100" disabled>
+                </div>
+            </div>
+            <div style="display: flex; gap: 10px; margin-top: 6px;">
+                <button class="btn btn-primary" style="flex: 1;" id="btnSyncGpsWeather" disabled>📍 Sync Live Local Weather</button>
+                <button class="btn" style="flex: 1;" id="btnSendCustomWeather" disabled>Send Weather</button>
+            </div>
+        </div>
+
         <!-- LOG CARD -->
         <div class="card">
             <div class="card-header">
@@ -434,7 +471,10 @@
         CHAR_WIFI_SSID:        "4f716001-2a91-4c10-9b8c-b03a1a1f0001",
         CHAR_WIFI_PASS:        "4f716002-2a91-4c10-9b8c-b03a1a1f0001",
         CHAR_WIFI_APPLY:       "4f716003-2a91-4c10-9b8c-b03a1a1f0001",
-        CHAR_WIFI_STATUS:      "4f716004-2a91-4c10-9b8c-b03a1a1f0001"
+        CHAR_WIFI_STATUS:      "4f716004-2a91-4c10-9b8c-b03a1a1f0001",
+
+        SERVICE_WEATHER:       "4f717000-2a91-4c10-9b8c-b03a1a1f0001",
+        CHAR_WEATHER_DATA:     "4f717001-2a91-4c10-9b8c-b03a1a1f0001"
     };
 
     let bluetoothDevice = null;
@@ -485,7 +525,8 @@
                     UUIDS.SERVICE_PHONE,
                     UUIDS.SERVICE_MEDIA,
                     UUIDS.SERVICE_COMMAND,
-                    UUIDS.SERVICE_WIFI
+                    UUIDS.SERVICE_WIFI,
+                    UUIDS.SERVICE_WEATHER
                 ]
             });
 
@@ -557,6 +598,13 @@
                 });
             } catch (wErr) {
                 log(`Wi-Fi service not available on device: ${wErr.message}`, "info");
+            }
+
+            try {
+                const weatherService = await gattServer.getPrimaryService(UUIDS.SERVICE_WEATHER);
+                characteristics.weatherData = await weatherService.getCharacteristic(UUIDS.CHAR_WEATHER_DATA);
+            } catch (weErr) {
+                log(`Weather service not available on device: ${weErr.message}`, "info");
             }
 
             log("All DeskBuddy GATT characteristics mapped!", "success");
@@ -695,6 +743,79 @@
         } catch (e) {
             log(`Wi-Fi provisioning error: ${e.message}`, "error");
         }
+    };
+
+    // Weather Sync Logic
+    async function sendWeatherToBuddy(temp, cond, city, hum) {
+        if (!characteristics.weatherData) {
+            log("Weather characteristic not mapped or supported", "error");
+            return;
+        }
+        const encoder = new TextEncoder();
+        const payload = `${temp},${cond},${city},${hum}`;
+        await characteristics.weatherData.writeValue(encoder.encode(payload));
+        log(`Weather synced to DeskBuddy: ${temp}°C, ${cond}, ${city}, ${hum}%`, "success");
+    }
+
+    document.getElementById("btnSendCustomWeather").onclick = async () => {
+        try {
+            const city = document.getElementById("weatherCity").value.trim() || "DeskBuddy";
+            const temp = parseInt(document.getElementById("weatherTemp").value) || 25;
+            const cond = document.getElementById("weatherCond").value;
+            const hum = parseInt(document.getElementById("weatherHum").value) || 50;
+            await sendWeatherToBuddy(temp, cond, city, hum);
+        } catch (e) {
+            log(`Weather send error: ${e.message}`, "error");
+        }
+    };
+
+    document.getElementById("btnSyncGpsWeather").onclick = async () => {
+        log("Requesting browser geolocation...", "info");
+        if (!navigator.geolocation) {
+            log("Geolocation not supported by browser", "error");
+            return;
+        }
+        navigator.geolocation.getCurrentPosition(async (pos) => {
+            const lat = pos.coords.latitude;
+            const lon = pos.coords.longitude;
+            log(`Coordinates: ${lat.toFixed(2)}, ${lon.toFixed(2)}. Querying live weather...`, "info");
+            try {
+                const url = `https://api.open-meteo.com/v1/forecast?latitude=${lat}&longitude=${lon}&current=temperature_2m,relative_humidity_2m,weather_code`;
+                const res = await fetch(url);
+                const data = await res.json();
+                const cur = data.current;
+                const temp = Math.round(cur.temperature_2m);
+                const hum = Math.round(cur.relative_humidity_2m);
+                const code = cur.weather_code;
+                
+                let cond = "Sunny";
+                if (code >= 1 && code <= 3) cond = "Partly Cloudy";
+                else if (code >= 45 && code <= 48) cond = "Cloudy";
+                else if ((code >= 51 && code <= 67) || (code >= 80 && code <= 82)) cond = "Rainy";
+                else if (code >= 71 && code <= 77) cond = "Snow";
+                else if (code >= 95) cond = "Thunderstorm";
+
+                let city = "Local";
+                try {
+                    const geoRes = await fetch(`https://nominatim.openstreetmap.org/reverse?lat=${lat}&lon=${lon}&format=json`);
+                    const geoData = await geoRes.json();
+                    city = geoData.address.city || geoData.address.town || geoData.address.suburb || geoData.address.county || "Local";
+                } catch(ge) {
+                    city = "Local";
+                }
+
+                document.getElementById("weatherCity").value = city;
+                document.getElementById("weatherTemp").value = temp;
+                document.getElementById("weatherCond").value = cond;
+                document.getElementById("weatherHum").value = hum;
+
+                await sendWeatherToBuddy(temp, cond, city, hum);
+            } catch (err) {
+                log(`Failed to fetch live weather: ${err.message}`, "error");
+            }
+        }, (err) => {
+            log(`Geolocation error: ${err.message}`, "error");
+        }, { timeout: 10000 });
     };
 </script>
 
