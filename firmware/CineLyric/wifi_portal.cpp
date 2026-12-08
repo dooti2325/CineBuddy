@@ -132,7 +132,14 @@ static void handleSave() {
     if (nextCfg.wsPort <= 0) nextCfg.wsPort = 8000;
 
     nextCfg.ssid.trim();
+    nextCfg.wsHost.replace("https://", "");
+    nextCfg.wsHost.replace("http://", "");
+    nextCfg.wsHost.replace("wss://", "");
+    nextCfg.wsHost.replace("ws://", "");
     nextCfg.wsHost.trim();
+    while (nextCfg.wsHost.endsWith("/")) {
+        nextCfg.wsHost.remove(nextCfg.wsHost.length() - 1);
+    }
 
     saveDeviceConfig(nextCfg);
     LittleFS.end();
@@ -186,7 +193,14 @@ static void handleApiSave() {
     nextCfg.wsHost = doc["wsHost"] | portalCfg.wsHost;
     nextCfg.wsPort = doc["wsPort"] | 443;
     nextCfg.ssid.trim();
+    nextCfg.wsHost.replace("https://", "");
+    nextCfg.wsHost.replace("http://", "");
+    nextCfg.wsHost.replace("wss://", "");
+    nextCfg.wsHost.replace("ws://", "");
     nextCfg.wsHost.trim();
+    while (nextCfg.wsHost.endsWith("/")) {
+        nextCfg.wsHost.remove(nextCfg.wsHost.length() - 1);
+    }
 
     if (nextCfg.ssid.length() == 0) {
         webServer.send(400, "application/json", "{\"error\":\"SSID required\"}");

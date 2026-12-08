@@ -85,6 +85,16 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
 }
 
 void wsSetup(const char* host, int port) {
+    String cleanHost = host;
+    cleanHost.replace("https://", "");
+    cleanHost.replace("http://", "");
+    cleanHost.replace("wss://", "");
+    cleanHost.replace("ws://", "");
+    cleanHost.trim();
+    while (cleanHost.endsWith("/")) {
+        cleanHost.remove(cleanHost.length() - 1);
+    }
+
     String path = WEBSOCKET_PATH;
     if (strlen(WEBSOCKET_TOKEN) > 0) {
         path += "?token=";
@@ -92,11 +102,11 @@ void wsSetup(const char* host, int port) {
     }
 
     if (port == 443) {
-        Serial.printf("[WS] Connecting WSS %s:%d%s\n", host, port, path.c_str());
-        webSocket.beginSSL(host, port, path.c_str());
+        Serial.printf("[WS] Connecting WSS %s:%d%s\n", cleanHost.c_str(), port, path.c_str());
+        webSocket.beginSSL(cleanHost.c_str(), port, path.c_str());
     } else {
-        Serial.printf("[WS] Connecting WS %s:%d%s\n", host, port, path.c_str());
-        webSocket.begin(host, port, path.c_str());
+        Serial.printf("[WS] Connecting WS %s:%d%s\n", cleanHost.c_str(), port, path.c_str());
+        webSocket.begin(cleanHost.c_str(), port, path.c_str());
     }
 
     webSocket.onEvent(onWsEvent);
