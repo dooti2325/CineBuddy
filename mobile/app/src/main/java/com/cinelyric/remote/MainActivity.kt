@@ -71,6 +71,7 @@ fun CineLyricRemoteApp() {
     }
     var status by remember { mutableStateOf(ServerStatus()) }
     var showSettings by remember { mutableStateOf(false) }
+    var showWifiSetup by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -127,6 +128,13 @@ fun CineLyricRemoteApp() {
                     }
                 },
                 actions = {
+                    IconButton(onClick = { showWifiSetup = true }) {
+                        Icon(
+                            Icons.Rounded.Wifi,
+                            contentDescription = "Configure ESP Wi-Fi",
+                            tint = SkyAccent
+                        )
+                    }
                     IconButton(onClick = { showSettings = true }) {
                         Icon(
                             Icons.Rounded.Settings,
@@ -293,6 +301,16 @@ fun CineLyricRemoteApp() {
                 prefs.edit().putString("server_url", serverUrl).apply()
                 showSettings = false
                 scope.launch { status = ApiClient.fetchStatus(serverUrl) }
+            }
+        )
+    }
+
+    if (showWifiSetup) {
+        EspWifiSetupDialog(
+            onDismiss = { showWifiSetup = false },
+            onDone = { msg ->
+                showWifiSetup = false
+                scope.launch { snackbarHostState.showSnackbar(msg) }
             }
         )
     }
@@ -489,6 +507,130 @@ private fun ServerSettingsDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
             ) {
                 Text("Save", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextMuted)
+            }
+        }
+    )
+}
+
+@Composable
+private fun EspWifiSetupDialog(
+    onDismiss: () -> Unit,
+    onDone: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var ssid by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    var wsHost by remember { mutableStateOf("cinelyrics.onrender.com") }
+    var wsPort by remember { mutableStateOf("443") }
+    var networks by remember { mutableStateOf<List<WifiNetwork>>(emptyList()) }
+    var infoMsg by remember { mutableStateOf("Hold D5 on boot, connect to 'CineLyric-Setup' Wi-Fi, then tap Scan.") }
+    var busy by remember { mutableStateOf(false) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardDark,
+        title = { Text("ESP8266 Wi-Fi Setup", color = TextPrimary) },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(infoMsg, color = TextMuted, fontSize = 12.sp)
+                OutlinedButton(
+                    onClick = {
+                        busy = true
+                        infoMsg = "Scanning 2.4GHz networks..."
+                        scope.launch {
+                            val res = ApiClient.scanEspWifi()
+                            busy = false
+                            if (res.ok) {
+                                networks = res.networks
+                                if (ssid.isBlank() && res.currentSsid.isNotBlank()) ssid = res.currentSsid
+                                if (res.currentHost.isNotBlank()) wsHost = res.currentHost
+                                wsPort = res.currentPort.toString()
+                                infoMsg = "Found ${networks.size} networks. Tap one below:"
+                            } else {
+                                infoMsg = res.error
+                            }
+                        }
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(if (busy) "Working..." else "Scan ESP8266 Wi-Fi", color = SkyAccent)
+                }
+
+                if (networks.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        networks.take(5).forEach { net ->
+                            Surface(
+                                onClick = { ssid = net.ssid },
+                                shape = RoundedCornerShape(8.dp),
+                                color = if (ssid == net.ssid) Color(0x2E1DB954) else CardInner,
+                                border = BorderStroke(1.dp, if (ssid == net.ssid) SpotifyGreen else BorderDark)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(net.ssid, color = TextPrimary, fontSize = 13.sp)
+                                    Text("${net.rssi} dBm", color = TextMuted, fontSize = 12.sp)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = ssid,
+                    onValueChange = { ssid = it },
+                    label = { Text("Wi-Fi SSID") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = pass,
+                    onValueChange = { pass = it },
+                    label = { Text("Wi-Fi Password") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = wsHost,
+                    onValueChange = { wsHost = it },
+                    label = { Text("Server Host") },
+                    singleLine = true
+                )
+                OutlinedTextField(
+                    value = wsPort,
+                    onValueChange = { wsPort = it },
+                    label = { Text("Port (443 Render / 8000 Local)") },
+                    singleLine = true
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                enabled = !busy && ssid.isNotBlank(),
+                onClick = {
+                    busy = true
+                    scope.launch {
+                        val port = wsPort.toIntOrNull() ?: 443
+                        val res = ApiClient.saveEspWifi(ssid, pass, wsHost, port)
+                        busy = false
+                        if (res.ok) {
+                            onDone(res.message)
+                        } else {
+                            infoMsg = res.message
+                        }
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
+            ) {
+                Text("Save & Reboot", color = Color.White)
             }
         },
         dismissButton = {

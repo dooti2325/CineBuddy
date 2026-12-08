@@ -88,18 +88,30 @@ bool saveDeviceConfig(const DeviceConfig& cfg) {
 }
 
 static void handleRoot() {
+    int n = WiFi.scanNetworks();
+    String options;
+    for (int i = 0; i < n; i++) {
+        String s = WiFi.SSID(i);
+        if (s.length() == 0) continue;
+        options += "<option value='" + s + "'>" + s + " (" + String(WiFi.RSSI(i)) + " dBm)</option>";
+    }
+
     String html = F(
         "<!DOCTYPE html><html><head><meta name='viewport' content='width=device-width,initial-scale=1'>"
         "<title>CineLyric Setup</title><style>"
         "body{font-family:system-ui,sans-serif;background:#0c0f17;color:#f1f5f9;max-width:420px;margin:30px auto;padding:0 16px;}"
         ".card{background:#161c2d;border:1px solid #26314d;border-radius:12px;padding:20px;}"
-        "label{display:block;margin-top:12px;font-size:0.9rem;color:#94a3b8;}"
-        "input{width:100%;box-sizing:border-box;padding:10px;margin-top:4px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#f1f5f9;}"
+        "label{display:block;margin-top:12px;font-size:0.85rem;color:#94a3b8;}"
+        "input,select{width:100%;box-sizing:border-box;padding:10px;margin-top:4px;border-radius:8px;border:1px solid #334155;background:#0f172a;color:#f1f5f9;}"
         "button{width:100%;margin-top:18px;padding:12px;border:0;border-radius:8px;background:#1db954;color:#fff;font-weight:700;cursor:pointer;}"
-        "</style></head><body><div class='card'><h2>CineLyric Setup</h2>"
+        "</style></head><body><div class='card'><h2>CineLyric Wi-Fi Setup</h2>"
         "<form method='POST' action='/save'>"
-        "<label>Wi-Fi SSID</label><input name='ssid' required value='"
+        "<label>Nearby 2.4GHz Networks</label>"
+        "<select onchange=\"if(this.value)document.getElementById('ssid').value=this.value\">"
+        "<option value=''>-- Select a network --</option>"
     );
+    html += options;
+    html += F("</select><label>Wi-Fi SSID</label><input id='ssid' name='ssid' required value='");
     html += portalCfg.ssid;
     html += F("'><label>Wi-Fi Password</label><input name='pass' type='password' value='");
     html += portalCfg.pass;
@@ -131,6 +143,63 @@ static void handleSave() {
     ESP.restart();
 }
 
+static void handleApiScan() {
+    int n = WiFi.scanNetworks();
+#if ARDUINOJSON_VERSION_MAJOR >= 7
+    JsonDocument doc;
+#else
+    StaticJsonDocument<1536> doc;
+#endif
+    JsonArray nets = doc["networks"].to<JsonArray>();
+    for (int i = 0; i < n; i++) {
+        String s = WiFi.SSID(i);
+        if (s.length() == 0) continue;
+        JsonObject item = nets.add<JsonObject>();
+        item["ssid"] = s;
+        item["rssi"] = WiFi.RSSI(i);
+    }
+    JsonObject cur = doc["current"].to<JsonObject>();
+    cur["ssid"] = portalCfg.ssid;
+    cur["wsHost"] = portalCfg.wsHost;
+    cur["wsPort"] = portalCfg.wsPort;
+
+    String out;
+    serializeJson(doc, out);
+    webServer.send(200, "application/json", out);
+}
+
+static void handleApiSave() {
+#if ARDUINOJSON_VERSION_MAJOR >= 7
+    JsonDocument doc;
+#else
+    StaticJsonDocument<512> doc;
+#endif
+    DeserializationError err = deserializeJson(doc, webServer.arg("plain"));
+    if (err) {
+        webServer.send(400, "application/json", "{\"error\":\"Invalid JSON\"}");
+        return;
+    }
+
+    DeviceConfig nextCfg;
+    nextCfg.ssid = doc["ssid"] | "";
+    nextCfg.pass = doc["pass"] | "";
+    nextCfg.wsHost = doc["wsHost"] | portalCfg.wsHost;
+    nextCfg.wsPort = doc["wsPort"] | 443;
+    nextCfg.ssid.trim();
+    nextCfg.wsHost.trim();
+
+    if (nextCfg.ssid.length() == 0) {
+        webServer.send(400, "application/json", "{\"error\":\"SSID required\"}");
+        return;
+    }
+
+    saveDeviceConfig(nextCfg);
+    LittleFS.end();
+    webServer.send(200, "application/json", "{\"status\":\"ok\"}");
+    delay(800);
+    ESP.restart();
+}
+
 void startCaptivePortal(const DeviceConfig& currentCfg) {
     portalCfg = currentCfg;
     WiFi.mode(WIFI_AP);
@@ -141,6 +210,8 @@ void startCaptivePortal(const DeviceConfig& currentCfg) {
     dnsServer.start(53, "*", apIP);
     webServer.on("/", HTTP_GET, handleRoot);
     webServer.on("/save", HTTP_POST, handleSave);
+    webServer.on("/api/scan", HTTP_GET, handleApiScan);
+    webServer.on("/api/save", HTTP_POST, handleApiSave);
     webServer.onNotFound(handleRoot);
     webServer.begin();
     portalActive = true;

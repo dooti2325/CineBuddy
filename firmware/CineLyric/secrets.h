@@ -6,7 +6,7 @@
 #define SECRET_WS_TOKEN ""
 
 // Local PC IP (e.g. "192.168.1.50" with port 8000) or Render ("cinelyrics.onrender.com" with port 443)
-#define SECRET_WS_HOST "10.147.179.224"
-#define SECRET_WS_PORT 8000
+#define SECRET_WS_HOST "cinelyrics.onrender.com"
+#define SECRET_WS_PORT 443
 
 #endif // SECRETS_H

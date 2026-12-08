@@ -4,8 +4,10 @@
 #include "animations.h"
 #include "clock_display.h"
 #include "config.h"
+#include "wifi_portal.h"
 #include "ws_client.h"
 
+static DeviceConfig deviceCfg;
 static DisplayMode currentMode = MODE_LYRICS;
 static unsigned long lastFrameMs = 0;
 static unsigned long lastWifiRetryMs = 0;
@@ -76,7 +78,7 @@ static void handleInputGestures() {
 
 static bool connectWifi(const char* ssid, const char* pass, unsigned long timeoutMs = 15000) {
     if (!ssid || strlen(ssid) == 0) {
-        Serial.println("[WiFi] No SSID configured in secrets.h");
+        Serial.println("[WiFi] No SSID configured.");
         return false;
     }
 
@@ -118,12 +120,33 @@ void setup() {
     Wire.begin(OLED_SDA, OLED_SCL);
     displayInit();
 
+    bool hasCfg = loadDeviceConfig(deviceCfg);
+
+    // Hold D5 touch pad for 1.5s on boot to open Wi-Fi Setup AP
+    bool forcePortal = false;
+    if (readInputActive()) {
+        showStatusScreen("Hold for Setup", "Wi-Fi Config AP");
+        unsigned long holdStart = millis();
+        while (readInputActive() && (millis() - holdStart) < 1600) {
+            delay(50);
+        }
+        if ((millis() - holdStart) >= 1500) {
+            forcePortal = true;
+        }
+    }
+
+    if (forcePortal || !hasCfg) {
+        startCaptivePortal(deviceCfg);
+        showStatusScreen("Wi-Fi Setup AP", SETUP_AP_SSID);
+        return;
+    }
+
     showStatusScreen("CineLyric v2", "Connecting Wi-Fi...");
-    if (connectWifi(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASSWORD)) {
+    if (connectWifi(deviceCfg.ssid.c_str(), deviceCfg.pass.c_str())) {
         showStatusScreen("Wi-Fi OK", WiFi.localIP().toString().c_str());
         clockInit();
         delay(800);
-        wsSetup(WEBSOCKET_HOST, WEBSOCKET_PORT);
+        wsSetup(deviceCfg.wsHost.c_str(), deviceCfg.wsPort);
         wsStarted = true;
     } else {
         showStatusScreen("Wi-Fi Offline", "Retrying...");
@@ -132,21 +155,26 @@ void setup() {
 }
 
 void loop() {
+    if (isCaptivePortalActive()) {
+        loopCaptivePortal();
+        return;
+    }
+
     handleInputGestures();
 
     if (WiFi.status() == WL_CONNECTED) {
         if (!wsStarted) {
             clockInit();
-            wsSetup(WEBSOCKET_HOST, WEBSOCKET_PORT);
+            wsSetup(deviceCfg.wsHost.c_str(), deviceCfg.wsPort);
             wsStarted = true;
         }
         wsLoop();
-    } else if (millis() - lastWifiRetryMs > 30000) {
+    } else if (millis() - lastWifiRetryMs > 15000) {
         lastWifiRetryMs = millis();
-        if (strlen(DEFAULT_WIFI_SSID) > 0) {
-            Serial.printf("[WiFi] Retrying %s...\n", DEFAULT_WIFI_SSID);
+        if (deviceCfg.ssid.length() > 0) {
+            Serial.printf("[WiFi] Retrying %s...\n", deviceCfg.ssid.c_str());
             WiFi.disconnect();
-            WiFi.begin(DEFAULT_WIFI_SSID, DEFAULT_WIFI_PASSWORD);
+            WiFi.begin(deviceCfg.ssid.c_str(), deviceCfg.pass.c_str());
         }
     }
 

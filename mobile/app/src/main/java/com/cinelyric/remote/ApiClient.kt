@@ -27,6 +27,20 @@ data class ActionResult(
     val clockFace: String? = null
 )
 
+data class WifiNetwork(
+    val ssid: String,
+    val rssi: Int
+)
+
+data class EspScanResult(
+    val ok: Boolean,
+    val networks: List<WifiNetwork> = emptyList(),
+    val currentSsid: String = "",
+    val currentHost: String = "cinelyrics.onrender.com",
+    val currentPort: Int = 443,
+    val error: String = ""
+)
+
 object ApiClient {
 
     private fun cleanUrl(baseUrl: String): String {
@@ -134,4 +148,68 @@ object ApiClient {
             ActionResult(ok = false, message = e.message ?: "Connection failed")
         }
     }
+
+    suspend fun scanEspWifi(): EspScanResult = withContext(Dispatchers.IO) {
+        try {
+            val conn = (URL("http://192.168.4.1/api/scan").openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 5000
+                readTimeout = 8000
+            }
+            val code = conn.responseCode
+            val body = conn.inputStream.bufferedReader().use(BufferedReader::readText)
+            conn.disconnect()
+            if (code !in 200..299) {
+                return@withContext EspScanResult(ok = false, error = "HTTP $code")
+            }
+            val json = JSONObject(body)
+            val arr = json.optJSONArray("networks")
+            val list = mutableListOf<WifiNetwork>()
+            if (arr != null) {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.getJSONObject(i)
+                    list.add(WifiNetwork(obj.optString("ssid"), obj.optInt("rssi", -99)))
+                }
+            }
+            val cur = json.optJSONObject("current")
+            EspScanResult(
+                ok = true,
+                networks = list.distinctBy { it.ssid }.sortedByDescending { it.rssi },
+                currentSsid = cur?.optString("ssid", "") ?: "",
+                currentHost = cur?.optString("wsHost", "cinelyrics.onrender.com") ?: "cinelyrics.onrender.com",
+                currentPort = cur?.optInt("wsPort", 443) ?: 443
+            )
+        } catch (e: Exception) {
+            EspScanResult(ok = false, error = "Connect to 'CineLyric-Setup' Wi-Fi first (${e.message})")
+        }
+    }
+
+    suspend fun saveEspWifi(ssid: String, pass: String, wsHost: String, wsPort: Int): ActionResult =
+        withContext(Dispatchers.IO) {
+            try {
+                val payload = JSONObject().apply {
+                    put("ssid", ssid)
+                    put("pass", pass)
+                    put("wsHost", wsHost)
+                    put("wsPort", wsPort)
+                }
+                val conn = (URL("http://192.168.4.1/api/save").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    doOutput = true
+                    connectTimeout = 4000
+                    readTimeout = 4000
+                    setRequestProperty("Content-Type", "application/json")
+                }
+                OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
+                val code = conn.responseCode
+                conn.disconnect()
+                if (code in 200..299) {
+                    ActionResult(ok = true, message = "Saved! ESP8266 is rebooting...")
+                } else {
+                    ActionResult(ok = false, message = "Save failed (HTTP $code)")
+                }
+            } catch (e: Exception) {
+                ActionResult(ok = false, message = e.message ?: "Connection failed")
+            }
+        }
 }
