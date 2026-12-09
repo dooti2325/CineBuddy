@@ -8,7 +8,7 @@
 static bool use24Hour = false;
 static int currentFace = CLOCK_MODERN;
 
-static const char* const FACE_NAMES[] = {"Modern", "Analog", "Flip", "Binary"};
+static const char* const FACE_NAMES[] = {"Modern", "Analog", "World", "Binary"};
 
 void clockInit() {
     configTime(TIMEZONE_OFFSET_SEC, 0, "pool.ntp.org", "time.nist.gov");
@@ -94,7 +94,7 @@ static void drawModernFace(const struct tm* t) {
 }
 
 static void drawAnalogFace(const struct tm* t) {
-    const int cx = 31, cy = 37, r = 23;
+    const int cx = 31, cy = 39, r = 22;
     u8g2.drawCircle(cx, cy, r);
 
     // 12 hour ticks (major ticks at 12, 3, 6, 9)
@@ -119,8 +119,7 @@ static void drawAnalogFace(const struct tm* t) {
     u8g2.drawLine(cx, cy, cx + (int)(cosf(sAng) * 19), cy + (int)(sinf(sAng) * 19));
     u8g2.drawDisc(cx, cy, 2);
 
-    // Subtle vertical divider
-    u8g2.drawVLine(61, 15, 45);
+
 
     // Right half (x = 64..126, width = 62)
     char hm[12], dayStr[12], dateStr[16];
@@ -136,44 +135,36 @@ static void drawAnalogFace(const struct tm* t) {
     drawCenteredInBox(dateStr, 64, 62, 57);
 }
 
-static void drawFlipFace(const struct tm* t) {
-    char hBuf[4], mBuf[4], sBuf[8], dateBuf[24];
-    snprintf(hBuf, sizeof(hBuf), "%02d", displayHour(t));
-    snprintf(mBuf, sizeof(mBuf), "%02d", t->tm_min);
-    snprintf(sBuf, sizeof(sBuf), "%02d", t->tm_sec);
+static void drawWorldCell(int x, int y, int w, int h, const char* city, time_t utcNow, long offsetSec) {
+    time_t localEpoch = utcNow + offsetSec;
+    struct tm* ct = gmtime(&localEpoch);
+    if (!ct) return;
 
-    // Balanced flip cards: Hours (8..48) & Minutes (54..94)
-    u8g2.drawRFrame(8, 15, 40, 33, 4);
-    u8g2.drawRFrame(54, 15, 40, 33, 4);
+    u8g2.drawRFrame(x, y, w, h, 3);
 
-    u8g2.setFont(u8g2_font_logisoso24_tn);
-    drawCenteredInBox(hBuf, 8, 40, 44);
-    drawCenteredInBox(mBuf, 54, 40, 44);
+    int hourVal = use24Hour ? ct->tm_hour : (ct->tm_hour % 12 == 0 ? 12 : ct->tm_hour % 12);
+    char hmBuf[10];
+    const char* sep = (ct->tm_sec % 2 == 0) ? ":" : " ";
+    snprintf(hmBuf, sizeof(hmBuf), "%02d%s%02d", hourVal, sep, ct->tm_min);
 
-    // Split-flap horizontal seam
-    u8g2.setDrawColor(0);
-    u8g2.drawHLine(9, 31, 38);
-    u8g2.drawHLine(55, 31, 38);
-    u8g2.setDrawColor(1);
-
-    // Blinking colon
-    if ((t->tm_sec % 2) == 0) {
-        u8g2.drawDisc(51, 26, 1);
-        u8g2.drawDisc(51, 36, 1);
-    }
-
-    // Seconds + AM/PM badge on right (98..120)
-    u8g2.drawRFrame(98, 19, 22, 25, 3);
-    u8g2.setFont(u8g2_font_profont12_tr);
-    drawCenteredInBox(sBuf, 98, 22, 31);
+    u8g2.setFont(u8g2_font_5x8_tr);
+    u8g2.drawStr(x + 4, y + 9, city);
     if (!use24Hour) {
-        u8g2.setFont(u8g2_font_5x8_tr);
-        drawCenteredInBox(t->tm_hour >= 12 ? "PM" : "AM", 98, 22, 41);
+        const char* ampm = ct->tm_hour >= 12 ? "PM" : "AM";
+        int aw = u8g2.getStrWidth(ampm);
+        u8g2.drawStr(x + w - aw - 4, y + 9, ampm);
     }
 
-    strftime(dateBuf, sizeof(dateBuf), "%a, %b %d %Y", t);
-    u8g2.setFont(u8g2_font_profont11_tr);
-    drawCenteredInBox(dateBuf, 0, 128, 60);
+    u8g2.setFont(u8g2_font_helvB10_tr);
+    drawCenteredInBox(hmBuf, x, w, y + 21);
+}
+
+static void drawWorldMatrixFace(time_t utcNow) {
+    // 2x2 World Time Matrix: IST (+5:30), LON (+0:00), NYC (-5:00), TYO (+9:00)
+    drawWorldCell(2, 13, 60, 24, "IST", utcNow, TIMEZONE_OFFSET_SEC);
+    drawWorldCell(66, 13, 60, 24, "LON", utcNow, 0);
+    drawWorldCell(2, 39, 60, 24, "NYC", utcNow, -5 * 3600);
+    drawWorldCell(66, 39, 60, 24, "TYO", utcNow, 9 * 3600);
 }
 
 static void drawBinaryFace(const struct tm* t) {
@@ -234,8 +225,8 @@ void updateClockDisplay(bool wsConnected) {
         case CLOCK_ANALOG:
             drawAnalogFace(t);
             break;
-        case CLOCK_FLIP:
-            drawFlipFace(t);
+        case CLOCK_WORLD:
+            drawWorldMatrixFace(now);
             break;
         case CLOCK_BINARY:
             drawBinaryFace(t);

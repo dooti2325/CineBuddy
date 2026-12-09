@@ -6,7 +6,7 @@
 enum ClockFace {
     CLOCK_MODERN = 0,
     CLOCK_ANALOG,
-    CLOCK_FLIP,
+    CLOCK_WORLD,
     CLOCK_BINARY,
     CLOCK_FACE_COUNT
 };
