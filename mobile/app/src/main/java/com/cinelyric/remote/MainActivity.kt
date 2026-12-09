@@ -12,7 +12,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -20,8 +21,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -132,7 +134,7 @@ fun CineLyricRemoteApp() {
                 actions = {
                     IconButton(onClick = { showWifiSetup = true }) {
                         Icon(
-                            Icons.Rounded.Wifi,
+                            painter = painterResource(R.drawable.ic_wifi),
                             contentDescription = "Configure ESP Wi-Fi",
                             tint = SkyAccent
                         )
@@ -166,14 +168,14 @@ fun CineLyricRemoteApp() {
                 ) {
                     ModeTile(
                         label = "Lyrics",
-                        icon = Icons.Rounded.MusicNote,
+                        painter = painterResource(R.drawable.ic_music),
                         selected = status.mode == "lyrics",
                         modifier = Modifier.weight(1f),
                         onClick = { runControl(mode = "lyrics") }
                     )
                     ModeTile(
                         label = "Clock",
-                        icon = Icons.Rounded.Schedule,
+                        painter = painterResource(R.drawable.ic_clock),
                         selected = status.mode == "clock",
                         modifier = Modifier.weight(1f),
                         onClick = { runControl(mode = "clock") }
@@ -190,14 +192,12 @@ fun CineLyricRemoteApp() {
                     ) {
                         ClockFaceTile(
                             label = "Modern",
-                            icon = Icons.Rounded.AccessTimeFilled,
                             selected = status.clockFace == "modern",
                             modifier = Modifier.weight(1f),
                             onClick = { runControl(clockFace = "modern") }
                         )
                         ClockFaceTile(
                             label = "Analog",
-                            icon = Icons.Rounded.WatchLater,
                             selected = status.clockFace == "analog",
                             modifier = Modifier.weight(1f),
                             onClick = { runControl(clockFace = "analog") }
@@ -209,14 +209,12 @@ fun CineLyricRemoteApp() {
                     ) {
                         ClockFaceTile(
                             label = "Matrix",
-                            icon = Icons.Rounded.TextFields,
                             selected = status.clockFace == "matrix",
                             modifier = Modifier.weight(1f),
                             onClick = { runControl(clockFace = "matrix") }
                         )
                         ClockFaceTile(
                             label = "Binary",
-                            icon = Icons.Rounded.GridView,
                             selected = status.clockFace == "binary",
                             modifier = Modifier.weight(1f),
                             onClick = { runControl(clockFace = "binary") }
@@ -232,8 +230,6 @@ fun CineLyricRemoteApp() {
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, BorderDark)
                         ) {
-                            Icon(Icons.Rounded.Schedule, null, Modifier.size(18.dp), tint = TextPrimary)
-                            Spacer(Modifier.width(6.dp))
                             Text("12H / 24H", color = TextPrimary)
                         }
                         OutlinedButton(
@@ -242,9 +238,7 @@ fun CineLyricRemoteApp() {
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, BorderDark)
                         ) {
-                            Icon(Icons.Rounded.AutoAwesome, null, Modifier.size(18.dp), tint = SkyAccent)
-                            Spacer(Modifier.width(6.dp))
-                            Text("Next Anim", color = TextPrimary)
+                            Text("Next Anim", color = SkyAccent)
                         }
                     }
                     Text(
@@ -293,7 +287,7 @@ fun CineLyricRemoteApp() {
                         modifier = Modifier.size(56.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = CardInner)
                     ) {
-                        Icon(Icons.Rounded.SkipPrevious, "Previous", Modifier.size(30.dp), tint = TextPrimary)
+                        Icon(painterResource(R.drawable.ic_prev), "Previous", Modifier.size(28.dp), tint = TextPrimary)
                     }
 
                     Button(
@@ -303,12 +297,21 @@ fun CineLyricRemoteApp() {
                         contentPadding = PaddingValues(0.dp),
                         colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
                     ) {
-                        Icon(
-                            if (status.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = "Play/Pause",
-                            modifier = Modifier.size(34.dp),
-                            tint = Color.White
-                        )
+                        if (status.isPlaying) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_pause),
+                                contentDescription = "Pause",
+                                modifier = Modifier.size(32.dp),
+                                tint = Color.White
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Rounded.PlayArrow,
+                                contentDescription = "Play",
+                                modifier = Modifier.size(34.dp),
+                                tint = Color.White
+                            )
+                        }
                     }
 
                     FilledTonalIconButton(
@@ -316,7 +319,7 @@ fun CineLyricRemoteApp() {
                         modifier = Modifier.size(56.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = CardInner)
                     ) {
-                        Icon(Icons.Rounded.SkipNext, "Next", Modifier.size(30.dp), tint = TextPrimary)
+                        Icon(painterResource(R.drawable.ic_next), "Next", Modifier.size(28.dp), tint = TextPrimary)
                     }
                 }
             }
@@ -449,7 +452,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
 @Composable
 private fun ModeTile(
     label: String,
-    icon: ImageVector,
+    painter: Painter,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -470,7 +473,7 @@ private fun ModeTile(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(22.dp))
+            Icon(painter = painter, contentDescription = label, tint = fg, modifier = Modifier.size(22.dp))
             Spacer(Modifier.width(8.dp))
             Text(label, color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }
@@ -480,7 +483,6 @@ private fun ModeTile(
 @Composable
 private fun ClockFaceTile(
     label: String,
-    icon: ImageVector,
     selected: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -491,16 +493,22 @@ private fun ClockFaceTile(
 
     Surface(
         onClick = onClick,
-        modifier = modifier.height(54.dp),
+        modifier = modifier.height(50.dp),
         shape = RoundedCornerShape(12.dp),
         color = bg,
         border = BorderStroke(1.dp, border)
     ) {
         Row(
             modifier = Modifier.fillMaxSize().padding(horizontal = 12.dp),
+            horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(icon, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
+            Icon(
+                painter = painterResource(R.drawable.ic_clock),
+                contentDescription = label,
+                tint = fg,
+                modifier = Modifier.size(18.dp)
+            )
             Spacer(Modifier.width(8.dp))
             Text(label, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
         }
