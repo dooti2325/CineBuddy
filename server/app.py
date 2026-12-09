@@ -112,16 +112,19 @@ async def spotify_polling_loop() -> None:
     while True:
         try:
             now = time.monotonic()
-            if ws_manager.active_connections and spotify.is_authenticated():
+            if ws_manager.active_connections:
                 # Refresh ground-truth playback state from Spotify every 0.8s (or immediately on media action)
                 if _state["force_poll"] or (now - last_spotify_poll) >= 0.8:
                     _state["force_poll"] = False
                     last_spotify_poll = now
-                    track = await spotify.get_track_info_async()
-                    _state["track"] = track
-                    if track and track.get("is_playing"):
-                        _state["sync_progress_ms"] = track.get("progress_ms", 0)
-                        _state["sync_monotonic"] = time.monotonic()
+                    if await asyncio.to_thread(spotify.is_authenticated):
+                        track = await spotify.get_track_info_async()
+                        _state["track"] = track
+                        if track and track.get("is_playing"):
+                            _state["sync_progress_ms"] = track.get("progress_ms", 0)
+                            _state["sync_monotonic"] = time.monotonic()
+                    else:
+                        _state["track"] = None
 
                 track = _state["track"]
                 if track and track.get("is_playing"):
@@ -353,6 +356,11 @@ async def mobile_app():
 @app.get("/manifest.json")
 async def manifest():
     return FileResponse(os.path.join(STATIC_DIR, "manifest.json"), media_type="application/manifest+json")
+
+
+@app.get("/health")
+async def health():
+    return {"status": "ok", "ws_clients": len(ws_manager.active_connections)}
 
 
 @app.get("/api/status")

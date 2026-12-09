@@ -25,6 +25,9 @@ static bool longPressHandled = false;
 
 void setDisplayMode(DisplayMode mode) {
     currentMode = mode;
+    if (currentMode == MODE_CLOCK) {
+        clockForceRedraw();
+    }
     Serial.printf("[Mode] Switched to %s\n", currentMode == MODE_CLOCK ? "CLOCK" : "LYRICS");
 }
 

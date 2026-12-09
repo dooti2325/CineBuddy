@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -31,13 +32,14 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val BgDark = Color(0xFF0C0F17)
-private val CardDark = Color(0xFF161C2D)
-private val CardInner = Color(0xFF0F1422)
-private val BorderDark = Color(0xFF26314D)
+private val BgDark = Color(0xFF090C14)
+private val CardDark = Color(0xFF131929)
+private val CardInner = Color(0xFF0C111E)
+private val BorderDark = Color(0xFF222D47)
 private val SkyAccent = Color(0xFF38BDF8)
+private val IndigoAccent = Color(0xFF818CF8)
 private val SpotifyGreen = Color(0xFF1DB954)
-private val TextPrimary = Color(0xFFF1F5F9)
+private val TextPrimary = Color(0xFFF8FAFC)
 private val TextMuted = Color(0xFF94A3B8)
 
 class MainActivity : ComponentActivity() {
@@ -123,9 +125,10 @@ fun CineLyricRemoteApp() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             "CineLyric",
-                            fontWeight = FontWeight.Bold,
-                            color = SkyAccent,
-                            fontSize = 22.sp
+                            fontWeight = FontWeight.ExtraBold,
+                            color = TextPrimary,
+                            fontSize = 22.sp,
+                            letterSpacing = (-0.5).sp
                         )
                         Spacer(Modifier.width(10.dp))
                         StatusBadge(status)
@@ -160,7 +163,6 @@ fun CineLyricRemoteApp() {
         ) {
             NowPlayingCard(status)
 
-            // Display Mode Card
             SectionCard(title = "DISPLAY MODE") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -183,8 +185,7 @@ fun CineLyricRemoteApp() {
                 }
             }
 
-            // Clock Faces Card
-            SectionCard(title = "CLOCK FACES") {
+            SectionCard(title = "CLOCK FACES & LYRICS") {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -226,27 +227,29 @@ fun CineLyricRemoteApp() {
                     ) {
                         OutlinedButton(
                             onClick = { runControl(clockFormat = "toggle") },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(44.dp),
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, BorderDark)
                         ) {
-                            Text("12H / 24H", color = TextPrimary)
+                            Text("12H / 24H", color = TextPrimary, fontWeight = FontWeight.Medium)
                         }
                         OutlinedButton(
                             onClick = { runControl(animation = "next") },
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).height(44.dp),
                             shape = RoundedCornerShape(12.dp),
                             border = BorderStroke(1.dp, BorderDark)
                         ) {
-                            Text("Next Anim", color = SkyAccent)
+                            Text("Next Anim", color = SkyAccent, fontWeight = FontWeight.Medium)
                         }
                     }
+
+                    Spacer(Modifier.height(2.dp))
                     Text(
                         "LYRIC TRANSLATION",
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = TextMuted,
-                        letterSpacing = 0.8.sp
+                        letterSpacing = 1.sp
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -254,12 +257,14 @@ fun CineLyricRemoteApp() {
                     ) {
                         listOf("off" to "Off", "en" to "EN", "es" to "ES", "fr" to "FR", "de" to "DE").forEach { (code, label) ->
                             val selected = status.translateTo == code
+                            val bg by animateColorAsState(if (selected) Color(0x2E38BDF8) else CardInner, label = "langBg")
+                            val border by animateColorAsState(if (selected) SkyAccent else BorderDark, label = "langBorder")
                             Surface(
                                 onClick = { runControl(translateTo = code) },
                                 modifier = Modifier.weight(1f).height(38.dp),
                                 shape = RoundedCornerShape(10.dp),
-                                color = if (selected) Color(0x2E38BDF8) else CardInner,
-                                border = BorderStroke(1.dp, if (selected) SkyAccent else BorderDark)
+                                color = bg,
+                                border = BorderStroke(1.dp, border)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Text(
@@ -275,51 +280,58 @@ fun CineLyricRemoteApp() {
                 }
             }
 
-            // Spotify Playback Controls
             SectionCard(title = "SPOTIFY PLAYBACK") {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.SpaceEvenly,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilledTonalIconButton(
                         onClick = { runMedia("previous") },
-                        modifier = Modifier.size(56.dp),
+                        modifier = Modifier.size(54.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = CardInner)
                     ) {
-                        Icon(painterResource(R.drawable.ic_prev), "Previous", Modifier.size(28.dp), tint = TextPrimary)
+                        Icon(painterResource(R.drawable.ic_prev), "Previous", Modifier.size(26.dp), tint = TextPrimary)
                     }
 
-                    Button(
-                        onClick = { runMedia("toggle") },
-                        modifier = Modifier.size(68.dp),
-                        shape = CircleShape,
-                        contentPadding = PaddingValues(0.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
+                    Box(
+                        modifier = Modifier
+                            .size(76.dp)
+                            .clip(CircleShape)
+                            .background(Color(0x261DB954)),
+                        contentAlignment = Alignment.Center
                     ) {
-                        if (status.isPlaying) {
-                            Icon(
-                                painter = painterResource(R.drawable.ic_pause),
-                                contentDescription = "Pause",
-                                modifier = Modifier.size(32.dp),
-                                tint = Color.White
-                            )
-                        } else {
-                            Icon(
-                                imageVector = Icons.Rounded.PlayArrow,
-                                contentDescription = "Play",
-                                modifier = Modifier.size(34.dp),
-                                tint = Color.White
-                            )
+                        Button(
+                            onClick = { runMedia("toggle") },
+                            modifier = Modifier.size(64.dp),
+                            shape = CircleShape,
+                            contentPadding = PaddingValues(0.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
+                        ) {
+                            if (status.isPlaying) {
+                                Icon(
+                                    painter = painterResource(R.drawable.ic_pause),
+                                    contentDescription = "Pause",
+                                    modifier = Modifier.size(30.dp),
+                                    tint = Color.White
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = Icons.Rounded.PlayArrow,
+                                    contentDescription = "Play",
+                                    modifier = Modifier.size(34.dp),
+                                    tint = Color.White
+                                )
+                            }
                         }
                     }
 
                     FilledTonalIconButton(
                         onClick = { runMedia("next") },
-                        modifier = Modifier.size(56.dp),
+                        modifier = Modifier.size(54.dp),
                         colors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = CardInner)
                     ) {
-                        Icon(painterResource(R.drawable.ic_next), "Next", Modifier.size(28.dp), tint = TextPrimary)
+                        Icon(painterResource(R.drawable.ic_next), "Next", Modifier.size(26.dp), tint = TextPrimary)
                     }
                 }
             }
@@ -355,16 +367,24 @@ fun CineLyricRemoteApp() {
 @Composable
 private fun StatusBadge(status: ServerStatus) {
     val (label, bg, fg) = when {
-        !status.reachable -> Triple("Server Offline", Color(0x33EF4444), Color(0xFFF87171))
-        status.wsClients > 0 -> Triple("OLED Online", Color(0x2E1DB954), Color(0xFF34D399))
-        else -> Triple("OLED Offline", Color(0x33F59E0B), Color(0xFFFBBF24))
+        !status.reachable -> Triple("Server Offline", Color(0x29EF4444), Color(0xFFF87171))
+        status.wsClients > 0 -> Triple("OLED Online", Color(0x291DB954), Color(0xFF34D399))
+        else -> Triple("OLED Offline", Color(0x29F59E0B), Color(0xFFFBBF24))
     }
-    Box(
+    Row(
         modifier = Modifier
             .clip(RoundedCornerShape(999.dp))
             .background(bg)
-            .padding(horizontal = 10.dp, vertical = 4.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            modifier = Modifier
+                .size(6.dp)
+                .clip(CircleShape)
+                .background(fg)
+        )
+        Spacer(Modifier.width(6.dp))
         Text(label, color = fg, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -372,7 +392,7 @@ private fun StatusBadge(status: ServerStatus) {
 @Composable
 private fun NowPlayingCard(status: ServerStatus) {
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = CardDark),
         border = BorderStroke(1.dp, BorderDark)
     ) {
@@ -380,23 +400,36 @@ private fun NowPlayingCard(status: ServerStatus) {
             modifier = Modifier
                 .fillMaxWidth()
                 .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xFF1D2742), CardDark)
+                    Brush.linearGradient(
+                        listOf(Color(0xFF1A2440), CardDark, Color(0xFF121C2D))
                     )
                 )
-                .padding(16.dp)
+                .padding(18.dp)
         ) {
-            Text(
-                "NOW PLAYING",
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = SkyAccent,
-                letterSpacing = 1.sp
-            )
-            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "NOW PLAYING",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = SkyAccent,
+                    letterSpacing = 1.2.sp
+                )
+                Text(
+                    if (status.isPlaying) "PLAYING" else "PAUSED",
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (status.isPlaying) SpotifyGreen else TextMuted,
+                    letterSpacing = 0.8.sp
+                )
+            }
+            Spacer(Modifier.height(8.dp))
             Text(
                 status.trackTitle,
-                fontSize = 20.sp,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.Bold,
                 color = TextPrimary,
                 maxLines = 1,
@@ -409,19 +442,26 @@ private fun NowPlayingCard(status: ServerStatus) {
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Spacer(Modifier.height(12.dp))
-            Box(
+            Spacer(Modifier.height(14.dp))
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(CardInner)
-                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                    .background(CardInner),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Box(
+                    modifier = Modifier
+                        .width(3.dp)
+                        .height(42.dp)
+                        .background(Brush.verticalGradient(listOf(SkyAccent, IndigoAccent)))
+                )
                 Text(
                     status.currentLyric,
-                    color = SkyAccent,
+                    color = TextPrimary,
                     fontSize = 14.sp,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
                 )
             }
         }
@@ -431,7 +471,7 @@ private fun NowPlayingCard(status: ServerStatus) {
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
     Card(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = CardDark),
         border = BorderStroke(1.dp, BorderDark)
     ) {
@@ -441,7 +481,7 @@ private fun SectionCard(title: String, content: @Composable () -> Unit) {
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = TextMuted,
-                letterSpacing = 1.sp
+                letterSpacing = 1.1.sp
             )
             Spacer(Modifier.height(12.dp))
             content()
@@ -457,13 +497,13 @@ private fun ModeTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val bg = if (selected) Color(0x2E38BDF8) else CardInner
-    val border = if (selected) SkyAccent else BorderDark
+    val bg by animateColorAsState(if (selected) Color(0x2E38BDF8) else CardInner, label = "modeBg")
+    val border by animateColorAsState(if (selected) SkyAccent else BorderDark, label = "modeBorder")
     val fg = if (selected) SkyAccent else TextPrimary
 
     Surface(
         onClick = onClick,
-        modifier = modifier.height(64.dp),
+        modifier = modifier.height(62.dp),
         shape = RoundedCornerShape(14.dp),
         color = bg,
         border = BorderStroke(1.5.dp, border)
@@ -473,7 +513,7 @@ private fun ModeTile(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Icon(painter = painter, contentDescription = label, tint = fg, modifier = Modifier.size(22.dp))
+            Icon(painter = painter, contentDescription = label, tint = fg, modifier = Modifier.size(20.dp))
             Spacer(Modifier.width(8.dp))
             Text(label, color = fg, fontWeight = FontWeight.Bold, fontSize = 16.sp)
         }
@@ -487,13 +527,13 @@ private fun ClockFaceTile(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    val bg = if (selected) Color(0x2E1DB954) else CardInner
-    val border = if (selected) SpotifyGreen else BorderDark
+    val bg by animateColorAsState(if (selected) Color(0x2E1DB954) else CardInner, label = "faceBg")
+    val border by animateColorAsState(if (selected) SpotifyGreen else BorderDark, label = "faceBorder")
     val fg = if (selected) SpotifyGreen else TextPrimary
 
     Surface(
         onClick = onClick,
-        modifier = modifier.height(50.dp),
+        modifier = modifier.height(48.dp),
         shape = RoundedCornerShape(12.dp),
         color = bg,
         border = BorderStroke(1.dp, border)
@@ -507,7 +547,7 @@ private fun ClockFaceTile(
                 painter = painterResource(R.drawable.ic_clock),
                 contentDescription = label,
                 tint = fg,
-                modifier = Modifier.size(18.dp)
+                modifier = Modifier.size(17.dp)
             )
             Spacer(Modifier.width(8.dp))
             Text(label, color = fg, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
@@ -527,18 +567,34 @@ private fun ServerSettingsDialog(
         containerColor = CardDark,
         title = { Text("Server URL", color = TextPrimary) },
         text = {
-            Column {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "Enter your FastAPI server address (LAN IP or Render URL):",
+                    "Choose a preset or enter your FastAPI server address:",
                     color = TextMuted,
                     fontSize = 13.sp
                 )
-                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { text = "https://cinelyrics.onrender.com" },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Render", color = SkyAccent, fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = { text = "http://10.147.179.224:8000" },
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text("Local LAN", color = TextPrimary, fontSize = 12.sp)
+                    }
+                }
                 OutlinedTextField(
                     value = text,
                     onValueChange = { text = it },
                     singleLine = true,
-                    placeholder = { Text("http://10.147.179.224:8000") }
+                    placeholder = { Text("https://cinelyrics.onrender.com") }
                 )
             }
         },

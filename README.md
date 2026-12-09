@@ -59,5 +59,5 @@ Install via **Library Manager**:
   - **Double tap**: Next Track
   - **Long press (>650ms)**: Previous Track
 - **Mobile Remote App (`/app` or Android APK in `mobile/`)**:
-  - **Web / PWA**: Open `http://<your-pc-ip>:8000/app` on your phone (or Add to Home Screen).
-  - **Native Android APK**: Push to GitHub to trigger `.github/workflows/build-apk.yml` and download `CineLyric-debug-apk` from the **Actions** tab (or open `mobile/` in Android Studio and run **Build → Build APK(s)**).
+  - **Web / PWA**: Open `http://<your-pc-ip>:8000/app` (or `https://cinelyrics.onrender.com/app`) on your phone.
+  - **Native Android APK**: Download from **GitHub → Releases** (built via `.github/workflows/build-apk.yml`) to switch **Lyrics ↔ Clock**, choose clock faces (**Modern / Analog / Matrix / Binary**), toggle **12H / 24H**, cycle animations, select **Lyric Translation** (`Off`, `EN`, `ES`, `FR`, `DE`), control Spotify, and provision ESP8266 Wi-Fi (`CineLyric-Setup`).

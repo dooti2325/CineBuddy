@@ -15,6 +15,7 @@ void clockInit();
 void clockToggleFormat();
 void clockCycleFace();
 void clockSetFace(const char* name);
+void clockForceRedraw();
 const char* clockGetFaceName();
 void updateClockDisplay(bool wsConnected);
 

@@ -7,21 +7,31 @@
 
 static bool use24Hour = false;
 static int currentFace = CLOCK_MODERN;
+static int lastRenderedSec = -1;
+static bool lastRenderedWs = false;
+static bool forceClockRedraw = true;
 
 static const char* const FACE_NAMES[] = {"Modern", "Analog", "Matrix", "Binary"};
 
+void clockForceRedraw() {
+    forceClockRedraw = true;
+}
+
 void clockInit() {
     configTime(TIMEZONE_OFFSET_SEC, 0, "pool.ntp.org", "time.nist.gov");
+    forceClockRedraw = true;
     Serial.println("[Clock] NTP time sync configured");
 }
 
 void clockToggleFormat() {
     use24Hour = !use24Hour;
+    forceClockRedraw = true;
     Serial.printf("[Clock] Format -> %s\n", use24Hour ? "24H" : "12H");
 }
 
 void clockCycleFace() {
     currentFace = (currentFace + 1) % CLOCK_FACE_COUNT;
+    forceClockRedraw = true;
     Serial.printf("[Clock] Face -> %s\n", FACE_NAMES[currentFace]);
 }
 
@@ -34,6 +44,7 @@ void clockSetFace(const char* name) {
     for (int i = 0; i < CLOCK_FACE_COUNT; i++) {
         if (strcasecmp(name, FACE_NAMES[i]) == 0) {
             currentFace = i;
+            forceClockRedraw = true;
             Serial.printf("[Clock] Face -> %s\n", FACE_NAMES[currentFace]);
             return;
         }
@@ -246,6 +257,31 @@ static void drawBinaryFace(const struct tm* t) {
 }
 
 void updateClockDisplay(bool wsConnected) {
+    time_t now = time(nullptr);
+    struct tm* t = localtime(&now);
+
+    if (!t || t->tm_year < (2020 - 1900)) {
+        if (!forceClockRedraw && lastRenderedWs == wsConnected) return;
+        forceClockRedraw = false;
+        lastRenderedWs = wsConnected;
+
+        u8g2.clearBuffer();
+        u8g2.setFont(u8g2_font_5x8_tr);
+        u8g2.drawStr(2, 9, "Clock");
+        u8g2.drawHLine(0, 11, 128);
+        u8g2.setFont(u8g2_font_profont12_tr);
+        drawCenteredInBox("Syncing NTP time...", 0, 128, 38);
+        u8g2.sendBuffer();
+        return;
+    }
+
+    if (!forceClockRedraw && t->tm_sec == lastRenderedSec && lastRenderedWs == wsConnected) {
+        return;
+    }
+    forceClockRedraw = false;
+    lastRenderedSec = t->tm_sec;
+    lastRenderedWs = wsConnected;
+
     u8g2.clearBuffer();
 
     // Top status bar (y = 0..11)
@@ -260,16 +296,6 @@ void updateClockDisplay(bool wsConnected) {
     int sw = u8g2.getStrWidth(status);
     u8g2.drawStr(126 - sw, 9, status);
     u8g2.drawHLine(0, 11, 128);
-
-    time_t now = time(nullptr);
-    struct tm* t = localtime(&now);
-
-    if (!t || t->tm_year < (2020 - 1900)) {
-        u8g2.setFont(u8g2_font_profont12_tr);
-        drawCenteredInBox("Syncing NTP time...", 0, 128, 38);
-        u8g2.sendBuffer();
-        return;
-    }
 
     switch (currentFace) {
         case CLOCK_ANALOG:
