@@ -358,7 +358,10 @@ async def manifest():
 @app.get("/api/status")
 async def api_status():
     is_auth = spotify.is_authenticated()
-    track = await spotify.get_track_info_async() if is_auth else None
+    if is_auth:
+        track = _state["track"] if ws_manager.active_connections and _state["track"] is not None else await spotify.get_track_info_async()
+    else:
+        track = None
     last_payload = _state.get("last_payload") or {}
     return {
         "authenticated": is_auth,

@@ -54,8 +54,8 @@ object ApiClient {
         try {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = "GET"
-                connectTimeout = 2500
-                readTimeout = 2500
+                connectTimeout = 10000
+                readTimeout = 12000
             }
             val code = conn.responseCode
             val body = conn.inputStream.bufferedReader().use(BufferedReader::readText)
@@ -106,8 +106,8 @@ object ApiClient {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 3000
-                readTimeout = 3000
+                connectTimeout = 10000
+                readTimeout = 12000
                 setRequestProperty("Content-Type", "application/json")
             }
             OutputStreamWriter(conn.outputStream).use { it.write(payload.toString()) }
@@ -138,8 +138,8 @@ object ApiClient {
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
                 doOutput = true
-                connectTimeout = 3000
-                readTimeout = 3000
+                connectTimeout = 10000
+                readTimeout = 12000
             }
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
