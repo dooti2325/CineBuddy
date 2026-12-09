@@ -113,8 +113,8 @@ async def spotify_polling_loop() -> None:
         try:
             now = time.monotonic()
             if ws_manager.active_connections and spotify.is_authenticated():
-                # Refresh ground-truth playback state from Spotify every 0.8s (or immediately on media action)
-                if _state["force_poll"] or (now - last_spotify_poll) >= 0.8:
+                # Refresh ground-truth playback state from Spotify every 2.5s (or immediately on media action)
+                if _state["force_poll"] or (now - last_spotify_poll) >= 2.5:
                     _state["force_poll"] = False
                     last_spotify_poll = now
                     track = await spotify.get_track_info_async()
@@ -211,7 +211,13 @@ async def dashboard(code: str = Query(None), error: str = Query(None)):
         return await _handle_auth_callback(code, error)
 
     is_auth = spotify.is_authenticated()
-    track = await spotify.get_track_info_async() if is_auth else None
+    if ws_manager.active_connections or spotify.is_rate_limited() > 0:
+        track = _state.get("track")
+    elif is_auth:
+        track = await spotify.get_track_info_async()
+        _state["track"] = track
+    else:
+        track = None
 
     status_badge = (
         '<span style="color:#34d399;font-weight:700;">Connected</span>'
@@ -358,7 +364,13 @@ async def manifest():
 @app.get("/api/status")
 async def api_status():
     is_auth = spotify.is_authenticated()
-    track = await spotify.get_track_info_async() if is_auth else None
+    if ws_manager.active_connections or spotify.is_rate_limited() > 0:
+        track = _state.get("track")
+    elif is_auth:
+        track = await spotify.get_track_info_async()
+        _state["track"] = track
+    else:
+        track = None
     last_payload = _state.get("last_payload") or {}
     return {
         "authenticated": is_auth,

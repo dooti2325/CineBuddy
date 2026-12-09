@@ -1,10 +1,12 @@
 import asyncio
 import json
 import os
+import time
 from typing import Any, Optional, Tuple
 
 import spotipy
 from spotipy.cache_handler import CacheFileHandler, MemoryCacheHandler
+from spotipy.exceptions import SpotifyException
 from spotipy.oauth2 import SpotifyOAuth
 
 from config import (
@@ -24,6 +26,7 @@ class SpotifyClient:
         self.sp: Optional[spotipy.Spotify] = None
         self.auth_manager: Optional[SpotifyOAuth] = None
         self.cache_handler: Any = None
+        self.rate_limited_until: float = 0.0
         self._init_client()
 
     def _init_client(self) -> None:
@@ -58,7 +61,12 @@ class SpotifyClient:
 
         try:
             if self.auth_manager.validate_token(cached_token):
-                self.sp = spotipy.Spotify(auth_manager=self.auth_manager)
+                self.sp = spotipy.Spotify(
+                    auth_manager=self.auth_manager,
+                    retries=0,
+                    status_retries=0,
+                    backoff_factor=0,
+                )
                 print("[Spotify] Authenticated with cached token.")
             else:
                 print("[Spotify] Cached token expired/invalid. Visit /login to re-authenticate.")
@@ -79,7 +87,12 @@ class SpotifyClient:
 
         try:
             token_info = self.auth_manager.get_access_token(code, as_dict=True)
-            self.sp = spotipy.Spotify(auth_manager=self.auth_manager)
+            self.sp = spotipy.Spotify(
+                auth_manager=self.auth_manager,
+                retries=0,
+                status_retries=0,
+                backoff_factor=0,
+            )
             return True, "Authenticated successfully", json.dumps(token_info)
         except Exception as exc:
             return False, str(exc), ""
@@ -90,12 +103,21 @@ class SpotifyClient:
         token = self.cache_handler.get_cached_token()
         return bool(token and self.auth_manager.validate_token(token))
 
+    def is_rate_limited(self) -> int:
+        rem = int(self.rate_limited_until - time.monotonic())
+        return max(0, rem)
+
     def _get_current_playback_sync(self) -> Optional[dict]:
-        if not self.sp:
+        if not self.sp or self.is_rate_limited() > 0:
             return None
         try:
             return self.sp.current_playback()
-        except Exception as exc:
+        except SpotifyException as exc:
+            if exc.http_status == 429:
+                retry_after = int((exc.headers or {}).get("Retry-After", 60))
+                self.rate_limited_until = time.monotonic() + retry_after
+                print(f"[Spotify] Rate limited (429). Cooling down for {retry_after}s.")
+                return None
             err = str(exc)
             if "invalid_client" in err or "invalid_grant" in err:
                 print(f"[Spotify] Token rejected ({err}); clearing .cache")
@@ -107,6 +129,9 @@ class SpotifyClient:
                 self.sp = None
             else:
                 print(f"[Spotify] Playback fetch error: {exc}")
+            return None
+        except Exception as exc:
+            print(f"[Spotify] Playback fetch error: {exc}")
             return None
 
     def get_track_info(self) -> Optional[dict]:
