@@ -8,7 +8,7 @@
 static bool use24Hour = false;
 static int currentFace = CLOCK_MODERN;
 
-static const char* const FACE_NAMES[] = {"Modern", "Analog", "World", "Binary"};
+static const char* const FACE_NAMES[] = {"Modern", "Analog", "Matrix", "Binary"};
 
 void clockInit() {
     configTime(TIMEZONE_OFFSET_SEC, 0, "pool.ntp.org", "time.nist.gov");
@@ -135,36 +135,86 @@ static void drawAnalogFace(const struct tm* t) {
     drawCenteredInBox(dateStr, 64, 62, 57);
 }
 
-static void drawWorldCell(int x, int y, int w, int h, const char* city, time_t utcNow, long offsetSec) {
-    time_t localEpoch = utcNow + offsetSec;
-    struct tm* ct = gmtime(&localEpoch);
-    if (!ct) return;
+static void drawMatrixFace(const struct tm* t) {
+    static const char* const GRID[7] = {
+        "ITLISAHALFTENS ",
+        "QUARTERTWENTY  ",
+        "FIVE PASTOFOUR ",
+        "ONETWOTHREESIX ",
+        "FIVESEVENEIGHT ",
+        "NINETENELEVEN  ",
+        "TWELVEOCLOCK   "
+    };
 
-    u8g2.drawRFrame(x, y, w, h, 3);
+    bool lit[7][15] = {{false}};
+    auto lightWord = [&](int r, int c, int len) {
+        for (int i = 0; i < len && (c + i) < 15; i++) {
+            lit[r][c + i] = true;
+        }
+    };
 
-    int hourVal = use24Hour ? ct->tm_hour : (ct->tm_hour % 12 == 0 ? 12 : ct->tm_hour % 12);
-    char hmBuf[10];
-    const char* sep = (ct->tm_sec % 2 == 0) ? ":" : " ";
-    snprintf(hmBuf, sizeof(hmBuf), "%02d%s%02d", hourVal, sep, ct->tm_min);
+    // Always light "IT IS"
+    lightWord(0, 0, 2); // IT
+    lightWord(0, 3, 2); // IS
 
-    u8g2.setFont(u8g2_font_5x8_tr);
-    u8g2.drawStr(x + 4, y + 9, city);
-    if (!use24Hour) {
-        const char* ampm = ct->tm_hour >= 12 ? "PM" : "AM";
-        int aw = u8g2.getStrWidth(ampm);
-        u8g2.drawStr(x + w - aw - 4, y + 9, ampm);
+    int m5 = ((t->tm_min + 2) / 5) * 5; // Nearest 5-min step
+    int h = t->tm_hour % 12;
+    if (m5 >= 35) {
+        h = (h + 1) % 12;
+    }
+    if (m5 == 60) {
+        m5 = 0;
+    }
+    if (h == 0) h = 12;
+
+    // Minutes phrase
+    if (m5 == 0) {
+        lightWord(6, 6, 6); // OCLOCK
+    } else {
+        int mDiff = (m5 <= 30) ? m5 : (60 - m5);
+        if (mDiff == 5)       lightWord(2, 0, 4); // FIVE
+        else if (mDiff == 10) lightWord(0, 10, 3); // TEN
+        else if (mDiff == 15) lightWord(1, 0, 7); // QUARTER
+        else if (mDiff == 20) lightWord(1, 7, 6); // TWENTY
+        else if (mDiff == 25) { lightWord(1, 7, 6); lightWord(2, 0, 4); } // TWENTY FIVE
+        else if (mDiff == 30) lightWord(0, 6, 4); // HALF
+
+        if (m5 <= 30) lightWord(2, 5, 4); // PAST
+        else          lightWord(2, 8, 2); // TO
     }
 
-    u8g2.setFont(u8g2_font_helvB10_tr);
-    drawCenteredInBox(hmBuf, x, w, y + 21);
-}
+    // Hour word
+    switch (h) {
+        case 1:  lightWord(3, 0, 3);  break; // ONE
+        case 2:  lightWord(3, 3, 3);  break; // TWO
+        case 3:  lightWord(3, 6, 5);  break; // THREE
+        case 4:  lightWord(2, 10, 4); break; // FOUR
+        case 5:  lightWord(4, 0, 4);  break; // FIVE
+        case 6:  lightWord(3, 11, 3); break; // SIX
+        case 7:  lightWord(4, 4, 5);  break; // SEVEN
+        case 8:  lightWord(4, 9, 5);  break; // EIGHT
+        case 9:  lightWord(5, 0, 4);  break; // NINE
+        case 10: lightWord(5, 4, 3);  break; // TEN
+        case 11: lightWord(5, 7, 6);  break; // ELEVEN
+        case 12: lightWord(6, 0, 6);  break; // TWELVE
+    }
 
-static void drawWorldMatrixFace(time_t utcNow) {
-    // 2x2 World Time Matrix: IST (+5:30), LON (+0:00), NYC (-5:00), TYO (+9:00)
-    drawWorldCell(2, 13, 60, 24, "IST", utcNow, TIMEZONE_OFFSET_SEC);
-    drawWorldCell(66, 13, 60, 24, "LON", utcNow, 0);
-    drawWorldCell(2, 39, 60, 24, "NYC", utcNow, -5 * 3600);
-    drawWorldCell(66, 39, 60, 24, "TYO", utcNow, 9 * 3600);
+    u8g2.setFont(u8g2_font_5x8_tr);
+    char ch[2] = {0, 0};
+    for (int r = 0; r < 7; r++) {
+        for (int c = 0; c < 15; c++) {
+            char letter = GRID[r][c];
+            if (letter == ' ') continue;
+            int x = 4 + c * 8;
+            int y = 20 + r * 7;
+            if (lit[r][c]) {
+                ch[0] = letter;
+                u8g2.drawStr(x, y, ch);
+            } else {
+                u8g2.drawPixel(x + 2, y - 3);
+            }
+        }
+    }
 }
 
 static void drawBinaryFace(const struct tm* t) {
@@ -225,8 +275,8 @@ void updateClockDisplay(bool wsConnected) {
         case CLOCK_ANALOG:
             drawAnalogFace(t);
             break;
-        case CLOCK_WORLD:
-            drawWorldMatrixFace(now);
+        case CLOCK_MATRIX:
+            drawMatrixFace(t);
             break;
         case CLOCK_BINARY:
             drawBinaryFace(t);

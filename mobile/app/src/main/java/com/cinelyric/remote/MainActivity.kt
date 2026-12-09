@@ -208,11 +208,11 @@ fun CineLyricRemoteApp() {
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ClockFaceTile(
-                            label = "World",
-                            icon = Icons.Rounded.Public,
-                            selected = status.clockFace == "world",
+                            label = "Matrix",
+                            icon = Icons.Rounded.TextFields,
+                            selected = status.clockFace == "matrix",
                             modifier = Modifier.weight(1f),
-                            onClick = { runControl(clockFace = "world") }
+                            onClick = { runControl(clockFace = "matrix") }
                         )
                         ClockFaceTile(
                             label = "Binary",

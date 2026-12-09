@@ -120,7 +120,7 @@
         <div class="grid-2" style="margin-bottom:10px;">
             <button id="faceModern" onclick="control({clock_face:'modern'})">Modern</button>
             <button id="faceAnalog" onclick="control({clock_face:'analog'})">Analog</button>
-            <button id="faceWorld" onclick="control({clock_face:'world'})">World</button>
+            <button id="faceMatrix" onclick="control({clock_face:'matrix'})">Matrix</button>
             <button id="faceBinary" onclick="control({clock_face:'binary'})">Binary</button>
         </div>
         <div class="grid-2" style="margin-bottom:10px;">
@@ -186,7 +186,7 @@
             if (!device) return;
             document.getElementById('btnLyrics').classList.toggle('active', device.mode === 'lyrics');
             document.getElementById('btnClock').classList.toggle('active', device.mode === 'clock');
-            ['modern', 'analog', 'world', 'binary'].forEach(f => {
+            ['modern', 'analog', 'matrix', 'binary'].forEach(f => {
                 const el = document.getElementById('face' + f.charAt(0).toUpperCase() + f.slice(1));
                 if (el) el.classList.toggle('active', device.clock_face === f);
             });
