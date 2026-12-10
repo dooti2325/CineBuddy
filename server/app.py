@@ -387,7 +387,7 @@ async def api_device_control(req: DeviceControlRequest):
     if req.mode in {"lyrics", "clock"}:
         _state["device"]["mode"] = req.mode
         payload["mode"] = req.mode
-    if req.clock_face in {"modern", "analog", "flip", "binary", "next"}:
+    if req.clock_face in {"modern", "analog", "matrix", "binary", "next"}:
         if req.clock_face != "next":
             _state["device"]["clock_face"] = req.clock_face
         _state["device"]["mode"] = "clock"

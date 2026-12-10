@@ -8,7 +8,7 @@
 static bool use24Hour = false;
 static int currentFace = CLOCK_MODERN;
 
-static const char* const FACE_NAMES[] = {"Modern", "Analog", "Flip", "Binary"};
+static const char* const FACE_NAMES[] = {"Modern", "Analog", "Matrix", "Binary"};
 
 void clockInit() {
     configTime(TIMEZONE_OFFSET_SEC, 0, "pool.ntp.org", "time.nist.gov");
@@ -136,44 +136,44 @@ static void drawAnalogFace(const struct tm* t) {
     drawCenteredInBox(dateStr, 64, 62, 57);
 }
 
-static void drawFlipFace(const struct tm* t) {
-    char hBuf[4], mBuf[4], sBuf[8], dateBuf[24];
-    snprintf(hBuf, sizeof(hBuf), "%02d", displayHour(t));
-    snprintf(mBuf, sizeof(mBuf), "%02d", t->tm_min);
-    snprintf(sBuf, sizeof(sBuf), "%02d", t->tm_sec);
+static void drawMatrixFace(const struct tm* t) {
+    static int rainY[16] = {14, 28, 42, 18, 52, 24, 36, 15, 48, 30, 20, 56, 38, 16, 44, 26};
+    static const int rainSpeed[16] = {1, 2, 1, 3, 2, 1, 2, 3, 1, 2, 1, 2, 3, 1, 2, 1};
 
-    // Balanced flip cards: Hours (8..48) & Minutes (54..94)
-    u8g2.drawRFrame(8, 15, 40, 33, 4);
-    u8g2.drawRFrame(54, 15, 40, 33, 4);
+    // Falling digital rain across background (y = 13..63)
+    for (int i = 0; i < 16; i++) {
+        int x = 4 + i * 8;
+        int y = rainY[i];
+        u8g2.drawBox(x, y, 2, 3);
+        if (y - 5 >= 13) u8g2.drawPixel(x, y - 5);
+        if (y - 9 >= 13) u8g2.drawPixel(x + 1, y - 9);
+        if (y - 13 >= 13) u8g2.drawPixel(x, y - 13);
 
-    u8g2.setFont(u8g2_font_logisoso24_tn);
-    drawCenteredInBox(hBuf, 8, 40, 44);
-    drawCenteredInBox(mBuf, 54, 40, 44);
+        rainY[i] += rainSpeed[i];
+        if (rainY[i] > 74) {
+            rainY[i] = 13;
+        }
+    }
 
-    // Split-flap horizontal seam
+    // Center cutout card for crisp time readout
     u8g2.setDrawColor(0);
-    u8g2.drawHLine(9, 31, 38);
-    u8g2.drawHLine(55, 31, 38);
+    u8g2.drawBox(20, 17, 88, 40);
     u8g2.setDrawColor(1);
+    u8g2.drawRFrame(20, 17, 88, 40, 4);
 
-    // Blinking colon
-    if ((t->tm_sec % 2) == 0) {
-        u8g2.drawDisc(51, 26, 1);
-        u8g2.drawDisc(51, 36, 1);
+    char hmBuf[12], subBuf[20];
+    snprintf(hmBuf, sizeof(hmBuf), "%02d:%02d", displayHour(t), t->tm_min);
+    if (use24Hour) {
+        snprintf(subBuf, sizeof(subBuf), ":%02d  %02d/%02d", t->tm_sec, t->tm_mon + 1, t->tm_mday);
+    } else {
+        snprintf(subBuf, sizeof(subBuf), ":%02d %s", t->tm_sec, t->tm_hour >= 12 ? "PM" : "AM");
     }
 
-    // Seconds + AM/PM badge on right (98..120)
-    u8g2.drawRFrame(98, 19, 22, 25, 3);
-    u8g2.setFont(u8g2_font_profont12_tr);
-    drawCenteredInBox(sBuf, 98, 22, 31);
-    if (!use24Hour) {
-        u8g2.setFont(u8g2_font_5x8_tr);
-        drawCenteredInBox(t->tm_hour >= 12 ? "PM" : "AM", 98, 22, 41);
-    }
+    u8g2.setFont(u8g2_font_helvB14_tr);
+    drawCenteredInBox(hmBuf, 20, 88, 37);
 
-    strftime(dateBuf, sizeof(dateBuf), "%a, %b %d %Y", t);
     u8g2.setFont(u8g2_font_profont11_tr);
-    drawCenteredInBox(dateBuf, 0, 128, 60);
+    drawCenteredInBox(subBuf, 20, 88, 51);
 }
 
 static void drawBinaryFace(const struct tm* t) {
@@ -234,8 +234,8 @@ void updateClockDisplay(bool wsConnected) {
         case CLOCK_ANALOG:
             drawAnalogFace(t);
             break;
-        case CLOCK_FLIP:
-            drawFlipFace(t);
+        case CLOCK_MATRIX:
+            drawMatrixFace(t);
             break;
         case CLOCK_BINARY:
             drawBinaryFace(t);
