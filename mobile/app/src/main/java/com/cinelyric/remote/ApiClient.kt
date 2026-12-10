@@ -2,24 +2,11 @@ package com.cinelyric.remote
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
-
-data class WorldCity(
-    val label: String,
-    val offsetSec: Int
-)
-
-val DEFAULT_WORLD_CITIES = listOf(
-    WorldCity("IST", 19800),
-    WorldCity("LON", 0),
-    WorldCity("NYC", -18000),
-    WorldCity("TYO", 32400)
-)
 
 data class ServerStatus(
     val reachable: Boolean = false,
@@ -31,8 +18,7 @@ data class ServerStatus(
     val currentLyric: String = "---",
     val mode: String = "lyrics",
     val clockFace: String = "modern",
-    val translateTo: String = "en",
-    val worldCities: List<WorldCity> = DEFAULT_WORLD_CITIES
+    val translateTo: String = "en"
 )
 
 data class ActionResult(
@@ -93,25 +79,11 @@ object ApiClient {
                 currentLyric = json.optString("current_lyric", "").ifBlank { "---" },
                 mode = device?.optString("mode", "lyrics") ?: "lyrics",
                 clockFace = device?.optString("clock_face", "modern") ?: "modern",
-                translateTo = device?.optString("translate_to", "en") ?: "en",
-                worldCities = parseWorldCities(device?.optJSONArray("world_cities"))
+                translateTo = device?.optString("translate_to", "en") ?: "en"
             )
         } catch (_: Exception) {
             ServerStatus(reachable = false)
         }
-    }
-
-    private fun parseWorldCities(arr: JSONArray?): List<WorldCity> {
-        if (arr == null || arr.length() == 0) return DEFAULT_WORLD_CITIES
-        val out = mutableListOf<WorldCity>()
-        for (i in 0 until minOf(4, arr.length())) {
-            val obj = arr.optJSONObject(i) ?: continue
-            val lbl = obj.optString("label", "").trim()
-            if (lbl.isNotEmpty()) {
-                out.add(WorldCity(lbl, obj.optInt("offset", 0)))
-            }
-        }
-        return if (out.size == 4) out else DEFAULT_WORLD_CITIES
     }
 
     suspend fun sendControl(
@@ -120,8 +92,7 @@ object ApiClient {
         clockFace: String? = null,
         clockFormat: String? = null,
         animation: String? = null,
-        translateTo: String? = null,
-        worldCities: List<WorldCity>? = null
+        translateTo: String? = null
     ): ActionResult = withContext(Dispatchers.IO) {
         val urlStr = "${cleanUrl(baseUrl)}/api/device/control"
         try {
@@ -131,13 +102,6 @@ object ApiClient {
                 if (clockFormat != null) put("clock_format", clockFormat)
                 if (animation != null) put("animation", animation)
                 if (translateTo != null) put("translate_to", translateTo)
-                if (worldCities != null) {
-                    val arr = JSONArray()
-                    worldCities.take(4).forEach { c ->
-                        arr.put(JSONObject().put("label", c.label).put("offset", c.offsetSec))
-                    }
-                    put("world_cities", arr)
-                }
             }
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"

@@ -120,7 +120,7 @@
         <div class="grid-2" style="margin-bottom:10px;">
             <button id="faceModern" onclick="control({clock_face:'modern'})">Modern</button>
             <button id="faceAnalog" onclick="control({clock_face:'analog'})">Analog</button>
-            <button id="faceWorld" onclick="control({clock_face:'world'})">World</button>
+            <button id="faceFlip" onclick="control({clock_face:'flip'})">Flip</button>
             <button id="faceBinary" onclick="control({clock_face:'binary'})">Binary</button>
         </div>
         <div class="grid-2" style="margin-bottom:10px;">
@@ -128,21 +128,13 @@
             <button onclick="control({animation:'next'})">Next Anim</button>
         </div>
         <div class="label" style="margin-top:6px;">Lyric Translation</div>
-        <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin-bottom:10px;">
+        <div style="display:grid;grid-template-columns:repeat(5,1fr);gap:6px;">
             <button id="langOff" onclick="control({translate_to:'off'})">Off</button>
             <button id="langEn" onclick="control({translate_to:'en'})">EN</button>
             <button id="langEs" onclick="control({translate_to:'es'})">ES</button>
             <button id="langFr" onclick="control({translate_to:'fr'})">FR</button>
             <button id="langDe" onclick="control({translate_to:'de'})">DE</button>
         </div>
-        <div class="label" style="margin-top:6px;">World Clock Cities</div>
-        <div class="grid-2" style="margin-bottom:8px;">
-            <select id="wc0" class="wc-sel"></select>
-            <select id="wc1" class="wc-sel"></select>
-            <select id="wc2" class="wc-sel"></select>
-            <select id="wc3" class="wc-sel"></select>
-        </div>
-        <button style="width:100%;" onclick="applyWorldCities()">Apply World Clock</button>
     </div>
 
     <div class="card">
@@ -157,47 +149,6 @@
     <div id="toast"></div>
 
     <script>
-        const WORLD_PRESETS = [
-            ['IST', 19800, 'India (IST)'],
-            ['LON', 0, 'UK (London)'],
-            ['NYC', -18000, 'USA (New York)'],
-            ['LAX', -28800, 'USA (Los Angeles)'],
-            ['TYO', 32400, 'Japan (Tokyo)'],
-            ['DXB', 14400, 'UAE (Dubai)'],
-            ['SGP', 28800, 'Singapore'],
-            ['SEL', 32400, 'South Korea (Seoul)'],
-            ['SYD', 39600, 'Australia (Sydney)'],
-            ['BER', 3600, 'Germany (Berlin)'],
-            ['PAR', 3600, 'France (Paris)'],
-            ['TOR', -18000, 'Canada (Toronto)'],
-            ['SAO', -10800, 'Brazil (Sao Paulo)'],
-            ['BJS', 28800, 'China (Beijing)'],
-            ['RUH', 10800, 'Saudi Arabia'],
-            ['MOW', 10800, 'Russia (Moscow)'],
-            ['JNB', 7200, 'South Africa'],
-            ['BKK', 25200, 'Thailand (Bangkok)'],
-            ['KTM', 20700, 'Nepal (+5:45)'],
-            ['AKL', 46800, 'New Zealand']
-        ];
-        document.querySelectorAll('.wc-sel').forEach((sel, idx) => {
-            sel.style.cssText = 'width:100%;padding:8px;border-radius:8px;border:1px solid #334155;background:#0f1422;color:#f1f5f9;font-size:0.85rem;';
-            WORLD_PRESETS.forEach(([lbl, off, name]) => {
-                const opt = document.createElement('option');
-                opt.value = lbl + '|' + off;
-                opt.textContent = name;
-                sel.appendChild(opt);
-            });
-            sel.selectedIndex = idx;
-        });
-
-        function applyWorldCities() {
-            const world_cities = [0, 1, 2, 3].map(i => {
-                const [label, offset] = document.getElementById('wc' + i).value.split('|');
-                return { label, offset: parseInt(offset, 10) };
-            });
-            control({ world_cities });
-        }
-
         function showToast(msg) {
             const el = document.getElementById('toast');
             el.textContent = msg;
@@ -235,7 +186,7 @@
             if (!device) return;
             document.getElementById('btnLyrics').classList.toggle('active', device.mode === 'lyrics');
             document.getElementById('btnClock').classList.toggle('active', device.mode === 'clock');
-            ['modern', 'analog', 'world', 'binary'].forEach(f => {
+            ['modern', 'analog', 'flip', 'binary'].forEach(f => {
                 const el = document.getElementById('face' + f.charAt(0).toUpperCase() + f.slice(1));
                 if (el) el.classList.toggle('active', device.clock_face === f);
             });

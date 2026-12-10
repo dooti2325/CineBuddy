@@ -40,19 +40,8 @@ _state = {
         "mode": "lyrics",
         "clock_face": "modern",
         "translate_to": "en",
-        "world_cities": [
-            {"label": "IST", "offset": 19800},
-            {"label": "LON", "offset": 0},
-            {"label": "NYC", "offset": -18000},
-            {"label": "TYO", "offset": 32400},
-        ],
     },
 }
-
-
-class WorldCityItem(BaseModel):
-    label: str
-    offset: int
 
 
 class DeviceControlRequest(BaseModel):
@@ -61,7 +50,6 @@ class DeviceControlRequest(BaseModel):
     clock_format: Optional[str] = None
     animation: Optional[str] = None
     translate_to: Optional[str] = None
-    world_cities: Optional[list[WorldCityItem]] = None
 
 
 async def _build_current_packet(track: dict, progress_sec: float | None = None) -> tuple[dict, dict | None, dict]:
@@ -190,15 +178,6 @@ async def websocket_endpoint(websocket: WebSocket, token: str = Query(None)):
             else:
                 payload = _paused_packet(track)
             await websocket.send_text(json.dumps(payload))
-        # Sync custom world cities & current display mode on connect
-        await websocket.send_text(
-            json.dumps({
-                "type": "control",
-                "world_cities": _state["device"]["world_cities"],
-                "clock_face": _state["device"]["clock_face"],
-                "mode": _state["device"]["mode"],
-            })
-        )
     except Exception as exc:
         print(f"[WS] Initial push failed: {exc}")
 
@@ -408,7 +387,7 @@ async def api_device_control(req: DeviceControlRequest):
     if req.mode in {"lyrics", "clock"}:
         _state["device"]["mode"] = req.mode
         payload["mode"] = req.mode
-    if req.clock_face in {"modern", "analog", "world", "binary", "next"}:
+    if req.clock_face in {"modern", "analog", "flip", "binary", "next"}:
         if req.clock_face != "next":
             _state["device"]["clock_face"] = req.clock_face
         _state["device"]["mode"] = "clock"
@@ -424,17 +403,6 @@ async def api_device_control(req: DeviceControlRequest):
                 _state["track_id"] or "", _state["raw_lyrics"], req.translate_to
             )
             _state["last_lyric_time"] = -999
-    if req.world_cities:
-        cleaned = [
-            {"label": c.label.strip()[:7].upper(), "offset": int(c.offset)}
-            for c in req.world_cities[:4]
-            if c.label.strip()
-        ]
-        if cleaned:
-            _state["device"]["world_cities"] = cleaned
-            _state["device"]["clock_face"] = "world"
-            _state["device"]["mode"] = "clock"
-            payload["world_cities"] = cleaned
 
     if len(payload) > 1:
         await ws_manager.broadcast(payload)
