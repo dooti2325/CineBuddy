@@ -57,6 +57,21 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
                     cycleAnimation();
                     showToast("Anim Changed");
                 }
+                if (doc["world_cities"].is<JsonArray>()) {
+                    JsonArray arr = doc["world_cities"].as<JsonArray>();
+                    int idx = 0;
+                    for (JsonObject item : arr) {
+                        if (idx >= 4) break;
+                        const char* lbl = item["label"] | "";
+                        long off = item["offset"] | 0L;
+                        if (strlen(lbl) > 0) {
+                            clockSetWorldCity(idx, lbl, off);
+                        }
+                        idx++;
+                    }
+                    clockSetFace("world");
+                    setDisplayMode(MODE_CLOCK);
+                }
                 return;
             }
 

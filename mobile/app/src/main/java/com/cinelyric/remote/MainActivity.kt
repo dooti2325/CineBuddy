@@ -72,6 +72,7 @@ fun CineLyricRemoteApp() {
     var status by remember { mutableStateOf(ServerStatus()) }
     var showSettings by remember { mutableStateOf(false) }
     var showWifiSetup by remember { mutableStateOf(false) }
+    var showWorldPicker by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -87,15 +88,17 @@ fun CineLyricRemoteApp() {
         clockFace: String? = null,
         clockFormat: String? = null,
         animation: String? = null,
-        translateTo: String? = null
+        translateTo: String? = null,
+        worldCities: List<WorldCity>? = null
     ) {
         scope.launch {
-            val res = ApiClient.sendControl(serverUrl, mode, clockFace, clockFormat, animation, translateTo)
+            val res = ApiClient.sendControl(serverUrl, mode, clockFace, clockFormat, animation, translateTo, worldCities)
             if (res.ok) {
                 status = status.copy(
                     mode = res.mode ?: status.mode,
                     clockFace = res.clockFace ?: status.clockFace,
-                    translateTo = res.translateTo ?: status.translateTo
+                    translateTo = res.translateTo ?: status.translateTo,
+                    worldCities = worldCities ?: status.worldCities
                 )
             } else {
                 snackbarHostState.showSnackbar(res.message)
@@ -208,11 +211,11 @@ fun CineLyricRemoteApp() {
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         ClockFaceTile(
-                            label = "Flip",
-                            icon = Icons.Rounded.ViewWeek,
-                            selected = status.clockFace == "flip",
+                            label = "World",
+                            icon = Icons.Rounded.Public,
+                            selected = status.clockFace == "world",
                             modifier = Modifier.weight(1f),
-                            onClick = { runControl(clockFace = "flip") }
+                            onClick = { runControl(clockFace = "world") }
                         )
                         ClockFaceTile(
                             label = "Binary",
@@ -246,6 +249,21 @@ fun CineLyricRemoteApp() {
                             Spacer(Modifier.width(6.dp))
                             Text("Next Anim", color = TextPrimary)
                         }
+                    }
+                    OutlinedButton(
+                        onClick = { showWorldPicker = true },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, BorderDark)
+                    ) {
+                        Icon(Icons.Rounded.Public, null, Modifier.size(18.dp), tint = SpotifyGreen)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "World Clock: ${status.worldCities.joinToString(" · ") { it.label }}",
+                            color = TextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
                     Text(
                         "LYRIC TRANSLATION",
@@ -344,6 +362,17 @@ fun CineLyricRemoteApp() {
             onDone = { msg ->
                 showWifiSetup = false
                 scope.launch { snackbarHostState.showSnackbar(msg) }
+            }
+        )
+    }
+
+    if (showWorldPicker) {
+        WorldClockDialog(
+            currentCities = status.worldCities,
+            onDismiss = { showWorldPicker = false },
+            onApply = { updated ->
+                showWorldPicker = false
+                runControl(worldCities = updated)
             }
         )
     }
@@ -664,6 +693,197 @@ private fun EspWifiSetupDialog(
                 colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
             ) {
                 Text("Save & Reboot", color = Color.White)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Cancel", color = TextMuted)
+            }
+        }
+    )
+}
+
+private data class CountryPreset(val name: String, val code: String, val offsetSec: Int)
+
+private val WORLD_PRESETS = listOf(
+    CountryPreset("India (IST)", "IST", 19800),
+    CountryPreset("United Kingdom (London)", "LON", 0),
+    CountryPreset("USA - New York (EST)", "NYC", -18000),
+    CountryPreset("USA - Chicago (CST)", "CHI", -21600),
+    CountryPreset("USA - Los Angeles (PST)", "LAX", -28800),
+    CountryPreset("Japan (Tokyo)", "TYO", 32400),
+    CountryPreset("UAE (Dubai)", "DXB", 14400),
+    CountryPreset("Singapore", "SGP", 28800),
+    CountryPreset("South Korea (Seoul)", "SEL", 32400),
+    CountryPreset("Australia (Sydney)", "SYD", 39600),
+    CountryPreset("Australia (Perth)", "PER", 28800),
+    CountryPreset("Germany (Berlin)", "BER", 3600),
+    CountryPreset("France (Paris)", "PAR", 3600),
+    CountryPreset("Italy (Rome)", "ROM", 3600),
+    CountryPreset("Spain (Madrid)", "MAD", 3600),
+    CountryPreset("Switzerland (Zurich)", "ZRH", 3600),
+    CountryPreset("Netherlands (Amsterdam)", "AMS", 3600),
+    CountryPreset("Canada (Toronto)", "TOR", -18000),
+    CountryPreset("Canada (Vancouver)", "YVR", -28800),
+    CountryPreset("Brazil (Sao Paulo)", "SAO", -10800),
+    CountryPreset("Mexico (Mexico City)", "MEX", -21600),
+    CountryPreset("Argentina (Buenos Aires)", "BUE", -10800),
+    CountryPreset("China (Beijing)", "BJS", 28800),
+    CountryPreset("Hong Kong", "HKG", 28800),
+    CountryPreset("Saudi Arabia (Riyadh)", "RUH", 10800),
+    CountryPreset("Qatar (Doha)", "DOH", 10800),
+    CountryPreset("Turkey (Istanbul)", "ISTN", 10800),
+    CountryPreset("Russia (Moscow)", "MOW", 10800),
+    CountryPreset("South Africa (Johannesburg)", "JNB", 7200),
+    CountryPreset("Egypt (Cairo)", "CAI", 7200),
+    CountryPreset("Nigeria (Lagos)", "LOS", 3600),
+    CountryPreset("Kenya (Nairobi)", "NBO", 10800),
+    CountryPreset("Thailand (Bangkok)", "BKK", 25200),
+    CountryPreset("Indonesia (Jakarta)", "JKT", 25200),
+    CountryPreset("Malaysia (Kuala Lumpur)", "KUL", 28800),
+    CountryPreset("Vietnam (Hanoi)", "HAN", 25200),
+    CountryPreset("Philippines (Manila)", "MNL", 28800),
+    CountryPreset("Pakistan (Karachi)", "KHI", 18000),
+    CountryPreset("Bangladesh (Dhaka)", "DAC", 21600),
+    CountryPreset("Nepal (Kathmandu)", "KTM", 20700),
+    CountryPreset("Sri Lanka (Colombo)", "CMB", 19800),
+    CountryPreset("New Zealand (Auckland)", "AKL", 46800)
+)
+
+private fun formatUtcOffset(sec: Int): String {
+    val sign = if (sec >= 0) "+" else "-"
+    val absSec = kotlin.math.abs(sec)
+    val h = absSec / 3600
+    val m = (absSec % 3600) / 60
+    return if (m == 0) "UTC$sign$h" else "UTC$sign$h:${m.toString().padStart(2, '0')}"
+}
+
+@Composable
+private fun WorldClockDialog(
+    currentCities: List<WorldCity>,
+    onDismiss: () -> Unit,
+    onApply: (List<WorldCity>) -> Unit
+) {
+    val slots = remember {
+        mutableStateListOf<WorldCity>().apply {
+            addAll(currentCities.take(4))
+            while (size < 4) add(DEFAULT_WORLD_CITIES[size])
+        }
+    }
+    var activeSlot by remember { mutableStateOf(0) }
+    var search by remember { mutableStateOf("") }
+    var customLabel by remember { mutableStateOf("") }
+    var customHours by remember { mutableStateOf("") }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardDark,
+        title = { Text("Custom World Clock", color = TextPrimary) },
+        text = {
+            Column(
+                modifier = Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text("1. Tap a slot, then pick any country or enter custom UTC offset:", color = TextMuted, fontSize = 12.sp)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    for (i in 0 until 4) {
+                        val selected = activeSlot == i
+                        Surface(
+                            onClick = { activeSlot = i },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) Color(0x2E1DB954) else CardInner,
+                            border = BorderStroke(1.dp, if (selected) SpotifyGreen else BorderDark)
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(vertical = 6.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Text(slots[i].label, color = if (selected) SpotifyGreen else TextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(formatUtcOffset(slots[i].offsetSec), color = TextMuted, fontSize = 10.sp)
+                            }
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    label = { Text("Search country / city") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+
+                val filtered = remember(search) {
+                    val q = search.trim().lowercase()
+                    if (q.isEmpty()) WORLD_PRESETS else WORLD_PRESETS.filter {
+                        it.name.lowercase().contains(q) || it.code.lowercase().contains(q)
+                    }
+                }
+
+                Column(
+                    modifier = Modifier.heightIn(max = 170.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    filtered.forEach { preset ->
+                        Surface(
+                            onClick = { slots[activeSlot] = WorldCity(preset.code, preset.offsetSec) },
+                            shape = RoundedCornerShape(8.dp),
+                            color = CardInner,
+                            border = BorderStroke(1.dp, BorderDark)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 7.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(preset.name, color = TextPrimary, fontSize = 12.sp)
+                                Text(formatUtcOffset(preset.offsetSec), color = SkyAccent, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+
+                Text("Or custom label & UTC hours (e.g. UTC+5.5):", color = TextMuted, fontSize = 11.sp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = customLabel,
+                        onValueChange = { if (it.length <= 6) customLabel = it.uppercase() },
+                        label = { Text("Label") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = customHours,
+                        onValueChange = { customHours = it },
+                        label = { Text("UTC hrs") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Button(
+                        onClick = {
+                            val hrs = customHours.toDoubleOrNull()
+                            if (customLabel.isNotBlank() && hrs != null) {
+                                slots[activeSlot] = WorldCity(customLabel.trim(), (hrs * 3600).toInt())
+                                customLabel = ""
+                                customHours = ""
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = SkyAccent)
+                    ) {
+                        Text("Set", color = BgDark)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onApply(slots.toList()) },
+                colors = ButtonDefaults.buttonColors(containerColor = SpotifyGreen)
+            ) {
+                Text("Apply to OLED", color = Color.White)
             }
         },
         dismissButton = {

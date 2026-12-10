@@ -6,7 +6,7 @@
 enum ClockFace {
     CLOCK_MODERN = 0,
     CLOCK_ANALOG,
-    CLOCK_FLIP,
+    CLOCK_WORLD,
     CLOCK_BINARY,
     CLOCK_FACE_COUNT
 };
@@ -15,6 +15,7 @@ void clockInit();
 void clockToggleFormat();
 void clockCycleFace();
 void clockSetFace(const char* name);
+void clockSetWorldCity(int index, const char* label, long offsetSec);
 const char* clockGetFaceName();
 void updateClockDisplay(bool wsConnected);
 
