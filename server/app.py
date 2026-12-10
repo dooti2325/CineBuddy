@@ -40,6 +40,7 @@ _state = {
         "mode": "lyrics",
         "clock_face": "modern",
         "translate_to": "en",
+        "show_lyrics": True,
     },
 }
 
@@ -50,6 +51,7 @@ class DeviceControlRequest(BaseModel):
     clock_format: Optional[str] = None
     animation: Optional[str] = None
     translate_to: Optional[str] = None
+    show_lyrics: Optional[bool] = None
 
 
 async def _build_current_packet(track: dict, progress_sec: float | None = None) -> tuple[dict, dict | None, dict]:
@@ -75,13 +77,15 @@ async def _build_current_packet(track: dict, progress_sec: float | None = None) 
 
     # Small 0.15s lookahead compensates for WS + OLED frame latency
     parsed = _state["parsed_lyrics"]
-    if parsed:
+    if not _state["device"].get("show_lyrics", True):
+        cur_line, next_line = None, None
+    elif parsed:
         cur_line, next_line = lyrics_service.get_current_and_next_line(parsed, progress_sec + 0.15)
     else:
         cur_line, next_line = None, None
 
     if not cur_line:
-        cur_line = {"time": -1, "text": f"{track['name']} - {track['artist']}"}
+        cur_line = {"time": -1, "text": track["name"]}
         next_line = {"time": -1, "text": ""}
 
     return cur_line, next_line, director.compose_packet(cur_line, next_line, track)
@@ -403,6 +407,11 @@ async def api_device_control(req: DeviceControlRequest):
                 _state["track_id"] or "", _state["raw_lyrics"], req.translate_to
             )
             _state["last_lyric_time"] = -999
+    if req.show_lyrics is not None:
+        _state["device"]["show_lyrics"] = req.show_lyrics
+        _state["device"]["mode"] = "lyrics"
+        payload["mode"] = "lyrics"
+        _state["last_lyric_time"] = -999
 
     if len(payload) > 1:
         await ws_manager.broadcast(payload)

@@ -11,11 +11,13 @@ struct AnimPacket {
     char nextLyric[128];
     char animType[24];
     char font[16];
+    char emotion[16];
     char title[64];
     char artist[64];
     int duration;
     bool shake;
     bool isPlaying;
+    bool isInstrumental;
 };
 
 void displayInit();

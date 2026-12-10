@@ -109,9 +109,14 @@
 
     <div class="card">
         <div class="label">Display Mode</div>
-        <div class="grid-2">
+        <div class="grid-2" style="margin-bottom:10px;">
             <button id="btnLyrics" onclick="control({mode:'lyrics'})">Lyrics</button>
             <button id="btnClock" onclick="control({mode:'clock'})">Clock</button>
+        </div>
+        <div class="label" style="margin-top:4px;">Music Screen</div>
+        <div class="grid-2">
+            <button id="btnShowLyrics" onclick="control({show_lyrics:true})">Show Lyrics</button>
+            <button id="btnShowSong" onclick="control({show_lyrics:false})">Song Name Only</button>
         </div>
     </div>
 
@@ -186,6 +191,8 @@
             if (!device) return;
             document.getElementById('btnLyrics').classList.toggle('active', device.mode === 'lyrics');
             document.getElementById('btnClock').classList.toggle('active', device.mode === 'clock');
+            document.getElementById('btnShowLyrics').classList.toggle('active', device.show_lyrics !== false);
+            document.getElementById('btnShowSong').classList.toggle('active', device.show_lyrics === false);
             ['modern', 'analog', 'matrix', 'binary'].forEach(f => {
                 const el = document.getElementById('face' + f.charAt(0).toUpperCase() + f.slice(1));
                 if (el) el.classList.toggle('active', device.clock_face === f);

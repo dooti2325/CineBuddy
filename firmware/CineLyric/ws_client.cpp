@@ -66,11 +66,14 @@ static void onWsEvent(WStype_t type, uint8_t* payload, size_t length) {
             strncpy(pkt.nextLyric, doc["next"] | "", sizeof(pkt.nextLyric) - 1);
             strncpy(pkt.animType, doc["animation"] | "fade", sizeof(pkt.animType) - 1);
             strncpy(pkt.font, doc["font"] | "Medium", sizeof(pkt.font) - 1);
+            strncpy(pkt.emotion, doc["emotion"] | "Calm", sizeof(pkt.emotion) - 1);
             strncpy(pkt.title, doc["title"] | "", sizeof(pkt.title) - 1);
             strncpy(pkt.artist, doc["artist"] | "", sizeof(pkt.artist) - 1);
             pkt.duration = doc["duration"] | 5000;
             pkt.shake = doc["shake"] | false;
             pkt.isPlaying = doc["is_playing"] | false;
+            float lyricTime = doc["time"] | 0.0f;
+            pkt.isInstrumental = (lyricTime < 0.0f);
 
             if (strlen(pkt.lyric) == 0 && strlen(pkt.title) > 0) {
                 strncpy(pkt.lyric, pkt.title, sizeof(pkt.lyric) - 1);

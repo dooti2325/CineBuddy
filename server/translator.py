@@ -1,4 +1,5 @@
 from collections import OrderedDict
+import asyncio
 from typing import List, Optional, Tuple
 
 import aiohttp
@@ -18,7 +19,7 @@ class LyricsTranslator:
 
     async def _get_session(self) -> aiohttp.ClientSession:
         if self._session is None or self._session.closed:
-            timeout = aiohttp.ClientTimeout(total=6)
+            timeout = aiohttp.ClientTimeout(total=8)
             self._session = aiohttp.ClientSession(timeout=timeout)
         return self._session
 
@@ -27,7 +28,30 @@ class LyricsTranslator:
             await self._session.close()
             self._session = None
 
-    async def _translate_batch(self, lines: List[str], target_lang: str) -> Optional[List[str]]:
+    async def _translate_single(self, text: str, target_lang: str) -> str:
+        params = {
+            "client": "gtx",
+            "sl": "auto",
+            "tl": target_lang,
+            "dt": "t",
+            "q": text,
+        }
+        try:
+            session = await self._get_session()
+            async with session.get(self.ENDPOINT, params=params) as resp:
+                if resp.status == 200:
+                    data = await resp.json(content_type=None)
+                    if isinstance(data, list) and data and isinstance(data[0], list):
+                        joined = "".join(
+                            seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]
+                        ).strip()
+                        if joined:
+                            return joined
+        except Exception as exc:
+            print(f"[Translator] Single line error: {exc}")
+        return text
+
+    async def _translate_batch(self, lines: List[str], target_lang: str) -> List[str]:
         if not lines:
             return []
         joined = "\n".join(lines)
@@ -41,20 +65,25 @@ class LyricsTranslator:
         try:
             session = await self._get_session()
             async with session.get(self.ENDPOINT, params=params) as resp:
-                if resp.status != 200:
-                    return None
-                data = await resp.json(content_type=None)
-                if not isinstance(data, list) or not data or not isinstance(data[0], list):
-                    return None
-                translated_text = "".join(
-                    seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]
-                )
-                split_lines = translated_text.splitlines()
-                if len(split_lines) == len(lines):
-                    return split_lines
+                if resp.status == 200:
+                    data = await resp.json(content_type=None)
+                    if isinstance(data, list) and data and isinstance(data[0], list):
+                        translated_text = "".join(
+                            seg[0] for seg in data[0] if isinstance(seg, list) and seg and seg[0]
+                        )
+                        split_lines = [ln.strip() for ln in translated_text.splitlines() if ln.strip()]
+                        if len(split_lines) == len(lines):
+                            return split_lines
         except Exception as exc:
-            print(f"[Translator] Error: {exc}")
-        return None
+            print(f"[Translator] Batch error: {exc}")
+
+        # Fallback: translate unique lines in this chunk concurrently
+        unique = list(dict.fromkeys(lines))
+        translated_unique = await asyncio.gather(
+            *(self._translate_single(u, target_lang) for u in unique)
+        )
+        mapping = dict(zip(unique, translated_unique))
+        return [mapping.get(line, line) for line in lines]
 
     async def translate_lyrics(
         self, track_id: str, parsed_lyrics: List[dict], target_lang: str
@@ -77,14 +106,11 @@ class LyricsTranslator:
         # Translate in chunks of 25 lines to keep URL query size safe
         raw_texts = [item["text"] for item in parsed_lyrics]
         translated_texts: List[str] = []
-        chunk_size = 25
+        chunk_size = 20
         for i in range(0, len(raw_texts), chunk_size):
             chunk = raw_texts[i : i + chunk_size]
             res = await self._translate_batch(chunk, target_lang)
-            if res is not None:
-                translated_texts.extend(res)
-            else:
-                translated_texts.extend(chunk)
+            translated_texts.extend(res)
 
         output = [
             {"time": parsed_lyrics[idx]["time"], "text": clean_lyric_text(translated_texts[idx])}

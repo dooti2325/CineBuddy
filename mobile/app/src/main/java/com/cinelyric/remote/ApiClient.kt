@@ -18,7 +18,8 @@ data class ServerStatus(
     val currentLyric: String = "---",
     val mode: String = "lyrics",
     val clockFace: String = "modern",
-    val translateTo: String = "en"
+    val translateTo: String = "en",
+    val showLyrics: Boolean = true
 )
 
 data class ActionResult(
@@ -26,7 +27,8 @@ data class ActionResult(
     val message: String,
     val mode: String? = null,
     val clockFace: String? = null,
-    val translateTo: String? = null
+    val translateTo: String? = null,
+    val showLyrics: Boolean? = null
 )
 
 data class WifiNetwork(
@@ -79,7 +81,8 @@ object ApiClient {
                 currentLyric = json.optString("current_lyric", "").ifBlank { "---" },
                 mode = device?.optString("mode", "lyrics") ?: "lyrics",
                 clockFace = device?.optString("clock_face", "modern") ?: "modern",
-                translateTo = device?.optString("translate_to", "en") ?: "en"
+                translateTo = device?.optString("translate_to", "en") ?: "en",
+                showLyrics = device?.optBoolean("show_lyrics", true) ?: true
             )
         } catch (_: Exception) {
             ServerStatus(reachable = false)
@@ -92,7 +95,8 @@ object ApiClient {
         clockFace: String? = null,
         clockFormat: String? = null,
         animation: String? = null,
-        translateTo: String? = null
+        translateTo: String? = null,
+        showLyrics: Boolean? = null
     ): ActionResult = withContext(Dispatchers.IO) {
         val urlStr = "${cleanUrl(baseUrl)}/api/device/control"
         try {
@@ -102,6 +106,7 @@ object ApiClient {
                 if (clockFormat != null) put("clock_format", clockFormat)
                 if (animation != null) put("animation", animation)
                 if (translateTo != null) put("translate_to", translateTo)
+                if (showLyrics != null) put("show_lyrics", showLyrics)
             }
             val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
                 requestMethod = "POST"
@@ -122,7 +127,8 @@ object ApiClient {
                     message = "Updated",
                     mode = device?.optString("mode"),
                     clockFace = device?.optString("clock_face"),
-                    translateTo = device?.optString("translate_to")
+                    translateTo = device?.optString("translate_to"),
+                    showLyrics = if (device?.has("show_lyrics") == true) device.optBoolean("show_lyrics", true) else null
                 )
             } else {
                 ActionResult(ok = false, message = "HTTP $code")

@@ -87,15 +87,17 @@ fun CineLyricRemoteApp() {
         clockFace: String? = null,
         clockFormat: String? = null,
         animation: String? = null,
-        translateTo: String? = null
+        translateTo: String? = null,
+        showLyrics: Boolean? = null
     ) {
         scope.launch {
-            val res = ApiClient.sendControl(serverUrl, mode, clockFace, clockFormat, animation, translateTo)
+            val res = ApiClient.sendControl(serverUrl, mode, clockFace, clockFormat, animation, translateTo, showLyrics)
             if (res.ok) {
                 status = status.copy(
                     mode = res.mode ?: status.mode,
                     clockFace = res.clockFace ?: status.clockFace,
-                    translateTo = res.translateTo ?: status.translateTo
+                    translateTo = res.translateTo ?: status.translateTo,
+                    showLyrics = res.showLyrics ?: status.showLyrics
                 )
             } else {
                 snackbarHostState.showSnackbar(res.message)
@@ -160,24 +162,53 @@ fun CineLyricRemoteApp() {
 
             // Display Mode Card
             SectionCard(title = "DISPLAY MODE") {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ModeTile(
-                        label = "Lyrics",
-                        icon = Icons.Rounded.MusicNote,
-                        selected = status.mode == "lyrics",
-                        modifier = Modifier.weight(1f),
-                        onClick = { runControl(mode = "lyrics") }
-                    )
-                    ModeTile(
-                        label = "Clock",
-                        icon = Icons.Rounded.Schedule,
-                        selected = status.mode == "clock",
-                        modifier = Modifier.weight(1f),
-                        onClick = { runControl(mode = "clock") }
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        ModeTile(
+                            label = "Lyrics",
+                            icon = Icons.Rounded.MusicNote,
+                            selected = status.mode == "lyrics",
+                            modifier = Modifier.weight(1f),
+                            onClick = { runControl(mode = "lyrics") }
+                        )
+                        ModeTile(
+                            label = "Clock",
+                            icon = Icons.Rounded.Schedule,
+                            selected = status.mode == "clock",
+                            modifier = Modifier.weight(1f),
+                            onClick = { runControl(mode = "clock") }
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { runControl(showLyrics = true) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, if (status.showLyrics) SkyAccent else BorderDark),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (status.showLyrics) Color(0x2E38BDF8) else CardInner
+                            )
+                        ) {
+                            Text("Show Lyrics", color = if (status.showLyrics) SkyAccent else TextPrimary, fontSize = 13.sp)
+                        }
+                        OutlinedButton(
+                            onClick = { runControl(showLyrics = false) },
+                            modifier = Modifier.weight(1f),
+                            shape = RoundedCornerShape(12.dp),
+                            border = BorderStroke(1.dp, if (!status.showLyrics) SkyAccent else BorderDark),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = if (!status.showLyrics) Color(0x2E38BDF8) else CardInner
+                            )
+                        ) {
+                            Text("Song Name Only", color = if (!status.showLyrics) SkyAccent else TextPrimary, fontSize = 13.sp)
+                        }
+                    }
                 }
             }
 
